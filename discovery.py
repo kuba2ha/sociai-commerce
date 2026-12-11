@@ -5,6 +5,7 @@ import app as core
 import commerce2
 import discovery_photos
 import discovery_spell
+import supplier_catalog
 
 ROOT=Path(__file__).resolve().parent
 XLSX=ROOT/'data/demo-source/vyklopacky.xlsx'
@@ -69,10 +70,14 @@ def owner_rows(path=XLSX):
     return rows
 
 @functools.lru_cache(maxsize=2)
-def _load(stamp):
-    return tuple(discovery_photos.decorate(r) for r in public_sample()+synthetic()+owner_rows())
+def _load(stamp,supplier_stamp):
+    public=supplier_catalog.load(supplier_catalog.SAMPLE,public=True)
+    private=supplier_catalog.load(supplier_catalog.LOCAL)
+    # Private authorized rows override duplicate public supplier IDs.
+    supplied={r['sku']:r for r in public+private}
+    return tuple(discovery_photos.decorate(r) for r in public_sample()+synthetic()+owner_rows()+list(supplied.values()))
 def catalogue():
-    return _load(XLSX.stat().st_mtime_ns if XLSX.is_file() else -1)
+    return _load(XLSX.stat().st_mtime_ns if XLSX.is_file() else -1,supplier_catalog.stamp())
 def status():
     import ai_search
     rows=catalogue()
