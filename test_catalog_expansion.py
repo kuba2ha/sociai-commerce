@@ -8,7 +8,7 @@ class ExpansionTests(unittest.TestCase):
     def test_counts(self):
         self.assertEqual(len(c.public()),5)
         self.assertEqual(len(c.synthetic()),96)
-        self.assertEqual(len(h.corpus()),390)
+        self.assertEqual(len(h.corpus()),555)
     def test_real_summer_evidence(self):
         self.assertTrue(all(x['stock'] is None and x['category']=='base' and p.evidence(x,'heat') for x in c.public()))
     def test_sixs_lookup(self):
@@ -26,3 +26,18 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual(r['brand'],'SOCIAI LAB')
             self.assertFalse(r['url'])
             self.assertEqual(photos.decorate(r)['image_kind'],'illustration')
+
+    def test_showcase_has_fifty_per_category(self):
+        groups=c.showcase()
+        self.assertEqual(len(groups),10)
+        for group in groups:
+            with self.subTest(category=group['category']):
+                self.assertGreaterEqual(group['total'],50)
+                self.assertEqual(len(group['products']),50)
+                self.assertEqual(len({r['sku'] for r in group['products']}),50)
+                self.assertTrue(all(r['category']==group['category'] and r['source_kind']!='owner_upload' for r in group['products']))
+    def test_all_synthetic_categories_filled(self):
+        rows=d.synthetic()
+        for cat in d.LABELS:
+            if cat!='helmet':
+                self.assertGreaterEqual(sum(r['category']==cat for r in rows),50)
