@@ -49,7 +49,9 @@ def clean_state(state):
     item=state.get('item','')
     if not isinstance(item,str):item=''
     if pending=='measurement' and not item:pending=''
-    return {'model':m,'year':y,'pending':pending,'part':part,'item':item[:200]}
+    budget=state.get('part_budget')
+    if type(budget) not in (int,float) or not 0<=budget<=1000000:budget=None
+    return {'model':m,'year':y,'pending':pending,'part':part,'item':item[:200],'part_budget':budget,'part_strict':state.get('part_strict') is True}
 
 def response(state,results=(),message='',question='',options=(),**extra):
     results=list(results)
@@ -67,14 +69,14 @@ def extract_measurements(s):
     for a,b in sorted(spans,reverse=True):s=s[:a]+' '+s[b:]
     return out,' '.join(s.split())
 
-def fixtures(model,year,part,query):
+def fixtures(model,year,part,query,budget=None,strict=False):
     f=d.intent(query)
     if f['negative'] or f['strict_weight']:return []
-    budget=f['max_price']
+    if f['max_price'] is not None:budget=f['max_price'];strict=f['strict_budget']
     rows=[]
     for i,(m,y,c,name,price) in enumerate(FIXTURES):
         if (m,y)!=(model,year) or (part!='accessories' and part!=c):continue
-        if budget is not None and (price>budget or (f['strict_budget'] and price==budget)):continue
+        if budget is not None and (price>budget or (strict and price==budget)):continue
         r=d.product('FIT-DEMO-'+str(i),name,'SOCIAI DEMO',c,price,3,'Fiktivní položka a vazba pro prezentaci. Nejde o skutečný kompatibilní díl.',category_label=PARTS[c])
         rows.append(dict(r,reason='Pouze syntetická vazba model/rok',image_kind='missing',fitment_kind='synthetic_demo',cart_allowed=False))
     return rows
@@ -90,21 +92,29 @@ def assist(query,state=None,clear_vehicle=False):
     # Refuse unsupported additional hard constraints instead of returning misleading fixtures.
     measured,text=extract_measurements(s)
     matched=[m for m,p in MODEL_RE.items() if re.search(p,s)]
-    years={int(v) for v in re.findall(r'\b(?:19\d{2}|20\d{2}|2100)\b',s)}
+    # Exclude currency amounts before model-year resolution.
+    year_text=re.sub(r'\b(?:do|pod|max|maximalne|od|nad)\s*\d+(?:[.,]\d+)?(?:\s*(?:kc|czk|tisic\w*|k))?',' ',s)
+    year_text=re.sub(r'\b\d+(?:[.,]\d+)?\s*(?:kc|czk|kg|cm|mm)\b',' ',year_text)
+    years={int(v) for v in re.findall(r'\b(?:19\d{2}|20\d{2}|2100)\b',year_text)}
     if len(matched)>1:return response(state,question='Vyberte jeden model motorky.',options=[MODELS[m]['label'] for m in matched])
     explicit=matched[0] if matched else ''
     corrected,_=spell.correct(s,(),())
     part=next((k for k,p in PART_RE.items() if re.search(p,corrected)), '')
     # Do not silently interpret an unsupported motorcycle as the remembered one.
     unknown_brand=bool(re.search(r'\b(?:yamaha|honda|kawasaki|suzuki|ktm|bmw|ducati|triumph|aprilia|husqvarna)\b',s)) and not explicit
-    if unknown_brand or (part and re.search(r'\b[a-z]{1,5}[\s-]*\d{2,4}[a-z]?\b',s) and not explicit and not re.search(r'\b(?:do|pod|max|maximalne)\s+\d+',s)):
+    unknown_code=any(not (prefix in {'rok','roku','do','pod','max','od','nad'} or (1900<=int(num)<=2100 and sep.isspace())) for prefix,sep,num in re.findall(r'\b([a-z]{1,5})([\s-]*)(\d{2,4})[a-z]?\b',year_text))
+    if unknown_brand or (part and unknown_code and not explicit):
         return response(state,question='Tento model zatím v testovací databázi nemáme. Napište podporovaný model nebo vyberte jiný.',options=[x['label'] for x in MODELS.values()])
     year_reply=state['pending']=='year' and bool(re.fullmatch(r'(?:rok\s+)?(?:19\d{2}|20\d{2}|2100)',s))
     if explicit or part or year_reply:
         if explicit and explicit!=state['model']:
             state.update(model=explicit,year=None)
-        if explicit and not part:part=state['part'] if state['pending']=='model' else 'accessories'
-        if part:state['part']=part
+        if explicit and not part:part=state['part'] if state['pending'] in ('model','year') else 'accessories'
+        if part:
+            if state['pending'] not in ('model','year'):state.update(part_budget=None,part_strict=False)
+            state['part']=part
+        constraint=d.intent(s)
+        if constraint['max_price'] is not None:state.update(part_budget=constraint['max_price'],part_strict=constraint['strict_budget'])
         if not state['part']:state['part']='accessories'
         if years and (explicit or year_reply or part):
             # Only use a year when clearly separated from a budget, or explicitly marked.
@@ -121,11 +131,20 @@ def assist(query,state=None,clear_vehicle=False):
         # Strip year/vehicle for budget interpretation, but keep explicit budget.
         fixture_query=s
         for pattern in MODEL_RE.values():fixture_query=re.sub(pattern,' ',fixture_query)
-        rows=fixtures(state['model'],state['year'],state['part'],fixture_query)
+        rows=fixtures(state['model'],state['year'],state['part'],fixture_query,state['part_budget'],state['part_strict'])
         return response(state,rows,message='Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.' if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
     # Product sizing: no body data is sent to OpenAI or stored in the returned context.
     item_query=text
-    if measured and (not text or text in ('mam','ja','a','moje rozmery','rozmery')):item_query=state['item']
+    # Unlabelled height/weight: ask for the relevant circumference instead of guessing.
+    if not measured:
+        h=re.search(r'\b(1[3-9]\d|2[0-4]\d)\s*cm\b',item_query)
+        w=re.search(r'\b(\d{2,3})\s*kg\b',item_query)
+        # Exclude product weight requirements such as "helma do 2 kg".
+        if not re.search(r'\b(?:do|pod|max|maximalne)\s*\d+(?:[.,]\d+)?\s*(?:cm|kg)\b',item_query):
+            if h:measured['height']=float(h[1]);item_query=item_query.replace(h[0],' ')
+            if w and 25<=int(w[1])<=250:measured['weight']=float(w[1]);item_query=item_query.replace(w[0],' ')
+    item_query=' '.join(item_query.split())
+    if measured and (not item_query or item_query in ('mam','ja','a','moje rozmery','rozmery')):item_query=state['item']
     if state['pending']=='measurement' and not measured:
         m=re.fullmatch(r'(\d{2,3}(?:[.,]\d+)?)\s*cm',s)
         if m and state['item']:
@@ -139,6 +158,10 @@ def assist(query,state=None,clear_vehicle=False):
     state['pending']='';state['item']=item_query[:200]
     items=result['results']
     if measured:
+        # Private XLSX rows must not crowd out the explicitly synthetic chart demonstrations.
+        synthetic=d.search(item_query,rows=d.synthetic())['results']
+        seen={r['sku'] for r in items}
+        items=items+[r for r in synthetic if r['sku'] not in seen]
         for r in items:
             r['cart_allowed']=False
             chart=DEMO_CHARTS.get(r['category'])
@@ -159,7 +182,7 @@ def assist(query,state=None,clear_vehicle=False):
             return response(state,question=question,message='Výška a váha samy nestačí pro přesný výběr velikosti.')
         # Put synthetic size demonstrations first, clearly separated from real products.
         items.sort(key=lambda r:not bool(r.get('suggested_size')))
-        return response(state,items,message='Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.',sizing=True,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+        return response(state,items[:24],message='Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.',sizing=True,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
     for r in items:r['cart_allowed']=r['price'] is not None and (r['stock'] is None or r['stock']>0)
     options=[]
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']

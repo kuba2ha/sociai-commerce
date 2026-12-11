@@ -69,3 +69,19 @@ class AssistantTests(unittest.TestCase):
     def test_invalid_context(self):
         r=a.assist('helma',{'model':[],'part':{},'pending':[], 'year':'2020'})
         self.assertGreater(r['total'],0)
+
+    def test_budget_survives_year_question(self):
+        r=a.assist('brzdové destičky MT07 do 800 Kč')
+        x=a.assist('2020',r['context'])
+        self.assertEqual([y['price'] for y in x['results']],[690])
+    def test_price_is_not_year(self):
+        x=a.assist('brzdové destičky MT07 2020 do 2000 Kč')
+        self.assertEqual(x['context']['year'],2020)
+        self.assertEqual(len(x['results']),2)
+    def test_unknown_code_with_context(self):
+        r=a.assist('MT07 2020')
+        x=a.assist('brzdové destičky Z 900 do 2000 Kč',r['context'])
+        self.assertFalse(x['results'])
+    def test_unlabelled_height_weight(self):
+        r=a.assist('bunda 190 cm 100 kg')
+        self.assertIn('obvod hrudníku',r['question'])

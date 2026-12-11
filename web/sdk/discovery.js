@@ -28,8 +28,17 @@ function mount(cfg){
  if(r.url){try{const u=new URL(r.url);if(u.protocol==="https:"&&u.hostname==="www.motovsem.cz"){const a=E("a","Detail produktu","source");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";info.append(a);}}catch{}}
  buy.append(E("span",r.price==null?"Cena neznámá":fmt.format(r.price),"price"));if(r.cart_allowed&&r.price!=null&&!r.fitment_kind){const sizes=(r.sizes||"").split(/[,;\/]+/).map(x=>x.trim()).filter(Boolean),s=E("select",null,"size"),b=E("button","Do košíku","red");let needs=["modular","integral","open","jacket","base","gloves","pants","boots","neck"].includes(r.category);if(sizes.length){const o=E("option","Velikost");o.value="";s.append(o);for(const sz of sizes){const opt=E("option",sz);opt.value=sz;s.append(opt);}if(r.suggested_size&&sizes.includes(r.suggested_size))s.value=r.suggested_size;buy.append(s);b.disabled=!s.value;s.onchange=()=>b.disabled=!s.value;}else if(needs){b.disabled=true;buy.append(E("span","Velikost neověřena","muted"));}b.onclick=()=>add(r,s.value||"");buy.append(b);}row.append(photo(r),info,buy);list.append(row);}
  more.hidden=(d.results||[]).length<=shown;more.textContent="Další produkty";pos();}
+ function followContext(q){
+  if(!data?.question||q===lastQuery)return ctx;
+  const p=data.context?.pending;
+  const normalized=q.trim().toLowerCase();
+  if(p==="year"&&/^(?:rok\s+)?(?:19\d{2}|20\d{2}|2100)$/.test(normalized))return data.context;
+  if(p==="model"&&(/(?:mt[\s-]*0?7|cb[\s-]*500[\s-]*f)/i.test(q)))return data.context;
+  if(p==="measurement"&&/(?:\d{2,3}(?:[.,]\d+)?\s*cm)/i.test(q))return data.context;
+  return ctx;
+ }
  async function run(commit){cancel();const q=input.value.trim();if(q.length<2){empty();return;}show();cartView=false;const id=serial;ctrl=new AbortController();const active=ctrl;const timeout=setTimeout(()=>active.abort(),8000);status.textContent="Hledáme…";content.classList.add("loading");
- try{const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q,context:ctx}),signal:active.signal});if(!res.ok)throw Error("HTTP");const d=await res.json();if(!opened||id!==serial)return;data=d;shown=5;lastQuery=q;
+ try{const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q,context:followContext(q)}),signal:active.signal});if(!res.ok)throw Error("HTTP");const d=await res.json();if(!opened||id!==serial)return;data=d;shown=5;lastQuery=q;
  // Save explicit complete vehicle on successful result; pending turns only on submit/selection.
  if(commit||((d.context||{}).model&&(d.context||{}).year&&!d.question)){ctx=d.context||{};vehicleLabel=d.vehicle_label||"";}
  else if(d.question){/* A clicked answer first commits this response context. */}
