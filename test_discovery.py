@@ -45,3 +45,19 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn('MV-1280563',{r['sku'] for r in x['results']})
     def test_public_brand(self):
         self.assertIn('MV-392978',{r['sku'] for r in self.search('Scorpion')['results']})
+
+    def test_public_photo_mapping(self):
+        import discovery_photos
+        for row in d.public_sample():
+            r=discovery_photos.decorate(row)
+            self.assertEqual(r['image_kind'],'product',r['sku'])
+            self.assertTrue(r['image_url'].startswith('https://'),r['sku'])
+            self.assertTrue(r['image_source'].startswith('https://'),r['sku'])
+    def test_synthetic_photo_label(self):
+        import discovery_photos
+        for row in d.synthetic():
+            self.assertEqual(discovery_photos.decorate(row)['image_kind'],'illustration')
+    def test_real_filter(self):
+        r=self.search('helma',real_only=True)
+        self.assertGreater(r['total'],0)
+        self.assertTrue(all(x['source_kind']!='synthetic_demo' for x in r['results']))

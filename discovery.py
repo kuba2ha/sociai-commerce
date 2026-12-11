@@ -3,6 +3,7 @@ import csv, re, functools, difflib, time
 from pathlib import Path
 import app as core
 import commerce2
+import discovery_photos
 
 ROOT=Path(__file__).resolve().parent
 XLSX=ROOT/'data/demo-source/vyklopacky.xlsx'
@@ -68,7 +69,7 @@ def owner_rows(path=XLSX):
 
 @functools.lru_cache(maxsize=2)
 def _load(stamp):
-    return tuple(public_sample()+synthetic()+owner_rows())
+    return tuple(discovery_photos.decorate(r) for r in public_sample()+synthetic()+owner_rows())
 def catalogue():
     return _load(XLSX.stat().st_mtime_ns if XLSX.is_file() else -1)
 def status():
@@ -114,7 +115,7 @@ def score(r,words):
         else:return None
     return points
 
-def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None):
+def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None,real_only=False):
     if not isinstance(query,str) or not 1<=len(query.strip())<=500:raise ValueError('Dotaz musí mít 1–500 znaků.')
     if category and category not in LABELS:raise ValueError('Neznámá kategorie.')
     if vehicle and vehicle not in BIKES:raise ValueError('Neznámý demo motocykl.')
@@ -133,6 +134,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if not cats:return answer([],'Zvolená kategorie neodpovídá dotazu.')
     ranked=[]
     for r in items:
+        if real_only and r['source_kind']=='synthetic_demo':continue
         if cats and r['category'] not in cats:continue
         if f['winter'] and not r['winter']:continue
         if f['glasses'] and not r['glasses']:continue
@@ -170,5 +172,5 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if f['glasses']:reason.append('popis uvádí přípravu pro brýle')
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
-        out.append({**r,'description':r['description'][:650],'reason':', '.join(reason) or 'shoda názvu, kategorie nebo parametrů'})
+        out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':', '.join(reason) or 'shoda názvu, kategorie nebo parametrů'})
     return answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)

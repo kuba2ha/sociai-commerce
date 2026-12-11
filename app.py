@@ -168,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
    d=json.loads(self.rfile.read(n)); p=self.path
    if p=='/api/discovery/search':
     import discovery
-    return self.reply(discovery.search(d.get('query',''),str(d.get('category','')),d.get('budget'),d.get('stock') is True,str(d.get('vehicle','')),d.get('use_ai') is True,str(d.get('sort','relevance'))))
+    return self.reply(discovery.search(d.get('query',''),str(d.get('category','')),d.get('budget'),d.get('stock') is True,str(d.get('vehicle','')),d.get('use_ai') is True,str(d.get('sort','relevance')),real_only=d.get('real_only') is True))
    if p=='/api/motovsem/search':
     q=str(d.get('query','')).strip()
     if not q or len(q)>1000: raise ValueError('Dotaz musí mít 1–1000 znaků.')
