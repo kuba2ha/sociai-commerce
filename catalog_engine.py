@@ -2,6 +2,7 @@
 Not the production public API. Import trusted catalog JSONL offline.
 """
 import argparse, json, math, os, re, sqlite3, tempfile, unicodedata
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parent
@@ -123,7 +124,7 @@ def search(query,vehicle_id=None,limit=24,db=DB):
     if not 1<=len(query)<=500:raise ValueError('Dotaz musí mít 1–500 znaků.')
     if not Path(db).is_file():return {'results':[],'total':0,'message':'Index není vytvořen. Importujte katalog.','filters':{},'vehicle_options':[]}
     limit=max(1,min(int(limit),50));f=intent(query)
-    with sqlite3.connect(Path(db).resolve().as_uri()+'?mode=ro',uri=True) as c:
+    with closing(sqlite3.connect(Path(db).resolve().as_uri()+'?mode=ro',uri=True)) as c:
         c.row_factory=sqlite3.Row
         options=resolve_vehicle(c,query,vehicle_id)
         part=bool(set(f['categories']) & PART_GROUPS)

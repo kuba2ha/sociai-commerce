@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — v0.2 audit
+- Fix read-only SQLite connection lifetime: explicitly close after searches, including early returns. Windows test log at 42184e3: 39/48 passed, 9 cleanup errors (WinError 32); Windows rerun required.
 - Establish repository-level agent instructions, milestone roadmap and recorded verification gates.
 - No application behavior changes in this documentation commit.
 
