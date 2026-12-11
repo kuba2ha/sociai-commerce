@@ -138,9 +138,9 @@ def score(r,words):
         else:return None
     return points
 
-def contextual_name_score(row,words,brands):
+def contextual_name_score(row,words,brands,known_words):
     """Conservative second chance only for an anchored catalogue title.
-    All terms must match distinct title words or the exact model identifier.
+    All terms must match title words or the exact model identifier.
     At most one residual alphabetic word may need up to two edits.
     """
     if not brands or not words:return None
@@ -153,7 +153,7 @@ def contextual_name_score(row,words,brands):
         if w in ts:points+=12;continue
         if any(c.isdigit() for c in w):return None
         if len(w)>=2 and any(t.startswith(w) for t in ts):points+=6;continue
-        if used_fuzzy or not w.isalpha() or w in discovery_spell.PROTECTED:return None
+        if used_fuzzy or not w.isalpha() or w in discovery_spell.PROTECTED or w in known_words:return None
         # A three-letter residual is only trustworthy with an exact code anchor.
         if len(w)<(3 if exact_code else 4):return None
         ds=[discovery_spell.distance(w,t) for t in alpha if abs(len(w)-len(t))<=2]
@@ -242,6 +242,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         cats=cats&selected if cats else selected
         if not cats:return answer([],'Zvolená kategorie neodpovídá dotazu.')
     ranked=[];approximate=[]
+    known_words=discovery_spell.TERMS|{w for r in items for w in re.findall(r'[a-z]+',norm(r['name']))} if brands else set()
     for r in items:
         if real_only and r['source_kind']=='synthetic_demo':continue
         if brands and not matches_brand(r,brands):continue
@@ -259,7 +260,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
             # Exclude conversational requests, explicit negative/unknown constraints,
             # and exact words that are already valid global catalogue tokens.
             if brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)):
-                fallback=contextual_name_score(r,f['words'],brands)
+                fallback=contextual_name_score(r,f['words'],brands,known_words)
                 if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
             continue
         if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
