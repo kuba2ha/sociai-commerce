@@ -1,0 +1,13 @@
+services:
+  typesense:
+    image: typesense/typesense:30.2
+    ports:
+      - "127.0.0.1:8108:8108"
+    environment:
+      TYPESENSE_API_KEY: ${SOCIAI_TYPESENSE_KEY:?Set local Typesense key first}
+      TYPESENSE_DATA_DIR: /data
+    volumes:
+      - sociai_search_lab:/data
+    restart: "no"
+volumes:
+  sociai_search_lab:
