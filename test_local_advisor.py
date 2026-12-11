@@ -78,7 +78,7 @@ class LocalAdvisorTests(unittest.TestCase):
         with patch("local_advisor.lab.request",return_value={"response":'{"intent":"name","picks":[99]}'}):
             with self.assertRaises(ValueError):a.generate("helm",candidates)
     def test_assist_only_second_pass(self):
-        with patch.dict("os.environ",{"SOCIAI_AI_ADVISOR":"1","SOCIAI_HYBRID_PREVIEW":"0"}),patch("local_advisor.cached_plan",return_value=("cold",[])) as model:
+        with patch.dict("os.environ",{"SOCIAI_AI_ADVISOR":"1","SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_SMART_ROUTING":"0"}),patch("local_advisor.cached_plan",return_value=("cold",[])) as model:
             r=assistant.assist("Co si vzít na moto, když mi je zima?")
             self.assertTrue(r["ai_available"])
             model.assert_not_called()
