@@ -31,9 +31,13 @@ def vocabulary(names,brands):
 
 @lru_cache(maxsize=8192)
 def corrected_word(word,words,brands):
-    if len(word)<4 or word in PROTECTED or word in words:return word
+    if len(word)<3 or word in PROTECTED or word in words:return word
     # Keep prefixes usable in live search. Don't guess until the input is unambiguous.
     if any(w.startswith(word) for w in words):return word
+    # Three-letter typos only recover a unique known brand; avoid arbitrary short-word guesses.
+    if len(word)==3:
+        near=[b for b in brands if distance(word,b)==1]
+        return near[0] if len(near)==1 else word
     radius=2 if len(word)>=7 else 1
     matches=[]
     for candidate in words:
