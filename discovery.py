@@ -36,7 +36,8 @@ def synthetic():
     for b in ['Sena','Cardo','Interphone']:
         for j in range(3):
             rows.append(product(f'DEMO-I-{b}-{j}',f'{b} · Komunikátor {j+1} (DEMO)',b,'intercom',1990+1000*j,j+1,'Syntetická ukázka interkomu, bez skutečných technických parametrů.'))
-    return rows+catalog_expansion.synthetic()
+    rows+=catalog_expansion.synthetic()
+    return rows+catalog_expansion.top_up(rows)
 
 def public_sample():
     rows=[]
@@ -114,7 +115,11 @@ def intent(q):
 @functools.lru_cache(maxsize=8192)
 def text_fields(name,brand,pn,sku,description):
     title=norm(' '.join([name,brand,pn,sku]))
-    return tuple(re.findall(r'[a-z0-9]+',title)),frozenset(re.findall(r'[a-z0-9]+',norm(description))),title
+    tokens=re.findall(r'[a-z0-9]+',title)
+    # Model aliases with the exact same digits: EXO-930, EXO 930, EXO930.
+    aliases=[m[1]+m[2] for m in re.finditer(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',title)]
+    aliases += [m[1] for m in re.finditer(r'\b([a-z]{2,12})\d+[a-z0-9]*\b',title)]
+    return tuple(tokens+aliases),frozenset(re.findall(r'[a-z0-9]+',norm(description))),title
 
 def score(r,words):
     ts,desc,title=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
@@ -127,7 +132,7 @@ def score(r,words):
             if w in re.findall(r'[a-z0-9]+',title.replace('-','')):points+=10
             elif w.isdigit() and any(re.fullmatch(r'[a-z]+'+re.escape(w),t) for t in ts):points+=8
             else:return None
-        elif len(w)>=3 and any(t.startswith(w) for t in ts):points+=6
+        elif len(w)>=2 and any(t.startswith(w) for t in ts):points+=6
         elif w in desc:points+=3
         elif len(w)>=4 and any(t.startswith(w) for t in desc):points+=2
         else:return None
@@ -166,8 +171,8 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     t=time.perf_counter();items=list(catalogue() if rows is None else rows)
     corrected,corrections=discovery_spell.correct(norm(query),[norm(r['name']) for r in items],[norm(r['brand']) for r in items])
     # Join split model names (FF 902 -> FF902) only when that exact model token exists.
-    known={token for r in items for token in re.findall(r'[a-z]+\d+[a-z0-9]*',norm(r['name']))}
-    corrected=re.sub(r'\b([a-z]{1,5})\s+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],corrected)
+    known={token for r in items for token in text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])[0] if re.fullmatch(r'[a-z]+\d+[a-z0-9]*',token)}
+    corrected=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],corrected)
     f=intent(corrected)
     brands=brand_constraints(f['words'],items)
     if brands:f['words']=[w for w in f['words'] if w not in brands]
