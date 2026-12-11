@@ -174,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
    d=json.loads(self.rfile.read(n)); p=self.path
    if p=='/api/discovery/assist':
     import discovery_assistant
-    return self.reply(discovery_assistant.assist(d.get('query',''),d.get('context')))
+    return self.reply(discovery_assistant.assist(d.get('query',''),d.get('context'),use_ai=d.get('use_ai') is True))
    if p=='/api/discovery/search':
     import discovery
     return self.reply(discovery.search(d.get('query',''),str(d.get('category','')),d.get('budget'),d.get('stock') is True,str(d.get('vehicle','')),d.get('use_ai') is True,str(d.get('sort','relevance')),real_only=d.get('real_only') is True))
