@@ -117,7 +117,7 @@ def search(query,baseline):
         selected=rank(name,p["text"],allowed,key)
     except Exception:
         selected=[]
-    engine="guarded_preview"
+    engine="guarded_evidence" if len(allowed)<=5 else "guarded_preview"
     if not selected:
         if not semantic:return dict(baseline,engine="rules_fallback")
         selected=sorted(allowed,key=lambda r:r['source_kind']!='public_demo')[:24]
@@ -137,6 +137,9 @@ def search(query,baseline):
     if not semantic:
         seen={r["sku"] for r in results}
         results.extend(r for r in baseline["results"] if r["sku"] not in seen)
+        # Real public records from the original eligible list must not disappear
+        # behind a batch of synthetic candidates returned by the vector index.
+        results.sort(key=lambda r:r["source_kind"]!="public_demo")
     return dict(baseline,results=results[:24],total=len(allowed) if semantic else baseline["total"],
         advice="" if semantic else baseline.get("advice",""),
         message="Lokální prezentační katalog; údaje o vhodnosti a skladovosti nejsou ověřené." if semantic else baseline["message"],
