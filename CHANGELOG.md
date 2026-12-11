@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Fresh owner audit: name hit@5 52/60, first-pass advice 1/15, checks 5/5, p95 49.1 ms. Protect exact short brands and add constrained contextual fuzzy recovery for empty title results; preserve original constraints and numeric tokens. Add isolated BGE-M3 intent diagnostic; no storefront semantic classifier integration or index change. New benchmark pending.
 - Fix diagnostic generator after owner Windows run: 172/174 tests passed; two generator errors (Apex MT300 prefix). Permit three-letter prefixes of four-letter words. Audit did not reach search measurement; no ranking, catalogue or index changes.
 - Measured smart Windows audit: 170 tests passed; all 19 repeated cases pass, median 21.9 ms and p95 60.2 ms, no LLM calls. Add frozen 80-query fresh relevance audit with deterministic name mutations and separately authored advice; no ranking changes. Fresh score and real browser latency pending.
 - Windows audit: all modes 12/12 target names; rules/hybrid/LLM advice 0/5, 0/5, 3/5; settled median 20.6/37.5/3682.6 ms. Introduce smart routing: bypass inference for strong lexical results; conservative evidence-based fast advice, no winter results for overheating; optional LLM only for unresolved requests. Add smart audit mode and regression tests; actual new Windows timing pending. No index change.
