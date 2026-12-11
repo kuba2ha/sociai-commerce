@@ -160,6 +160,9 @@ def assist(query,state=None,clear_vehicle=False):
         return response(state,question='Na jaký typ výbavy chcete poradit velikost?',options=['Helma','Bunda','Rukavice'],message='Uveďte typ výbavy společně s obvodem v cm.')
     if not item_query:return response(state,question='Co hledáte?')
     result=d.search(item_query)
+    if not measured:
+        import hybrid_preview
+        if hybrid_preview.enabled():result=hybrid_preview.search(item_query,result)
     state['pending']='';state['item']=item_query[:200]
     items=result['results']
     if measured:
@@ -192,4 +195,4 @@ def assist(query,state=None,clear_vehicle=False):
     options=[]
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
-    return response(state,items,message=result.get('advice') or result['message'],options=options,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+    return response(state,items,message=result.get('advice') or result['message'],options=options,engine=result.get('engine','rules'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
