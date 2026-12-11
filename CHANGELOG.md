@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Second measured benchmark: guarded legacy 86.7%, evidence coverage/precision 100/100%, 0 mismatches, median 161.9 ms on 12 development queries. Add opt-in persistent public/synthetic index and constrained hybrid storefront adapter; preserve private, exact-model, bike and measurement paths. Local integration and independent holdout pending.
 - First real Windows hybrid lab benchmark: 289 records, 51.04 s indexing; rule/lexical/raw hybrid legacy attribute scores 68.3/46.7/68.3%, median 33.6/52.0/222.8 ms. Add guarded lab retrieval and corrected evidence coverage/precision metrics; no storefront integration or production quality claim. Live guarded benchmark pending.
 - Record manual feedback: 10 OK / 3 partial / 2 failed of 15 rated scenarios. Add isolated Typesense 30.2 + Ollama BGE-M3 evaluation lab and tests. No storefront integration yet; raw retrieval candidates are not verified recommendations. Disable simulated cart by default; link to actual product detail. Clear unsupported motorcycle context. New CI pending.
 - Context-only bike controls and cart visibility; import 11 sourced supplier samples via normalized CSV, one separately labelled public supplier accessory reference. No native feed connection or actual orders. Previous c5da9557 passed 95/95 tests on Windows and Linux; this revision requires CI and browser validation.
