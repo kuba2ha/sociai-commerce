@@ -105,7 +105,9 @@ def assist(query,state=None,clear_vehicle=False):
     unknown_brand=bool(re.search(r'\b(?:yamaha|honda|kawasaki|suzuki|ktm|bmw|ducati|triumph|aprilia|husqvarna)\b',s)) and not explicit
     unknown_code=any(not (prefix in {'rok','roku','do','pod','max','od','nad'} or (1900<=int(num)<=2100 and sep.isspace())) for prefix,sep,num in re.findall(r'\b([a-z]{1,5})([\s-]*)(\d{2,4})[a-z]?\b',year_text))
     if unknown_brand or (part and unknown_code and not explicit):
-        return response(state,question='Tento model zatím v testovací databázi nemáme. Napište podporovaný model nebo vyberte jiný.',options=[x['label'] for x in MODELS.values()])
+        # Do not keep an unrelated remembered bike after an explicit unsupported model.
+        state.update(model='',year=None,pending='model',part=part,item='',part_budget=None,part_strict=False)
+        return response(state,question='Pro zadanou motorku zatím nemáme ověřená katalogová data. Vyberte jiný model nebo upřesněte požadavek.',options=[x['label'] for x in MODELS.values()])
     year_reply=state['pending']=='year' and bool(re.fullmatch(r'(?:rok\s+)?(?:19\d{2}|20\d{2}|2100)',s))
     if explicit or part or year_reply:
         if explicit and explicit!=state['model']:
