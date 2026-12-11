@@ -241,6 +241,13 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         selected=HELMETS if category=='helmet' else {category}
         cats=cats&selected if cats else selected
         if not cats:return answer([],'Zvolená kategorie neodpovídá dotazu.')
+    # Preserve the original spelling as a second view. Global correction can
+    # incorrectly expand a fragment to a different catalogue word.
+    raw_query=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],norm(query))
+    raw_filters=intent(raw_query)
+    raw_brands=brand_constraints(raw_filters['words'],items)
+    raw_words=[w for w in raw_filters['words'] if w not in raw_brands]
+    compatible=bool(raw_brands and raw_brands==brands and all(raw_filters[k]==f[k] for k in f if k!='words'))
     ranked=[];approximate=[]
     known_words=discovery_spell.TERMS|{w for r in items for w in re.findall(r'[a-z]+',norm(r['name']))} if brands else set()
     for r in items:
@@ -260,7 +267,9 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
             # Exclude conversational requests, explicit negative/unknown constraints,
             # and exact words that are already valid global catalogue tokens.
             if brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)):
-                fallback=contextual_name_score(r,f['words'],brands,known_words)
+                scores=[contextual_name_score(r,f['words'],brands,known_words)]
+                if compatible:scores.append(contextual_name_score(r,raw_words,raw_brands,known_words))
+                fallback=max((x for x in scores if x is not None),default=None)
                 if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
             continue
         if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
