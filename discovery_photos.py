@@ -112,7 +112,7 @@ def decorate(row):
     elif r['source_kind']=='public_demo' and r.get('image_url'):
         r['image_source']=r['url']
         r['image_kind']='product'
-    elif sku.startswith('DEMO-X-'):
+    elif sku.startswith(('DEMO-X-','DEMO-Z-')):
         r['image_url']=''
         r['image_source']=''
         r['image_kind']='illustration'  # original local category drawing, not another brand's photo
