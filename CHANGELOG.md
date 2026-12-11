@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Add read-only performance audit for 19 fixed queries, three actual handler modes, per-service latency and failures, target top-five hits and evidence checks. Owner reports slow/inaccurate preview. No functional changes; local results pending.
 - Add opt-in Ollama Qwen2.5:7b second-pass structured intent interpretation and eligible product-name ranking / explicit suggestions, curated use-case advice. Immediate baseline results, idle/submit enrichment and stale response guards. No change to catalogue or index, no cloud or real checkout. Live model quality/latency pending.
 
 - Expand corpus to 555 public/synthetic SKU records and showcase 50 per each of ten categories, progressive product cards. Restore original search objective: incomplete names, misspelled prefixes, exact numeric aliases, explicit model completion choices. No live cart or authoritative fitment changes. Rebuild index and test UI locally.
