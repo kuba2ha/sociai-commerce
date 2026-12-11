@@ -36,7 +36,7 @@ def safe_expansion(q,rows):
     f=d.intent(corrected)
     # Expansion is ONLY for broad, unqualified advice. Explicit product constraints
     # (including unknown numeric/model requirements) stay on the original path.
-    if re.search(r'\d|\b(?:bez|ne|nechci|nikoli|krome|od|nad|max|min|do\s+\d|skladem|ihned|velikost\w*|levn\w*|drah\w*|cern\w*|bil\w*|sed\w*|cerven\w*|modr\w*|damsk\w*|pansk\w*|detsk\w*|karbon\w*|kuze|kozene|kozena|textiln\w*|pinlock|ece|homolog\w*)\b',s):return False
+    if re.search(r'\d|\b(?:bez|ne|nechci|nikoli|krome|od|nad|max|min|do\s+\d|skladem|ihned|velikost\w*|levn\w*|drah\w*|cern\w*|bil\w*|sed\w*|cerven\w*|modr\w*|damsk\w*|pansk\w*|detsk\w*|karbon\w*|kuze|kozene|kozena|textiln\w*|pinlock|ece|homolog\w*)\b',s+" "+corrected):return False
     if f["part"] or f["negative"] or f["strict_weight"] or f["stock"] or f["size"] or f["homologation"] or f["max_price"] is not None:return False
     brands={d.norm(r["brand"]) for r in rows}
     words=set(re.findall(r'[a-z0-9]+',corrected))
@@ -94,16 +94,17 @@ def cached_plan(query,signature):
 
 def route(q,intent,rows):
     cats,advice=ROUTES[intent]
-    original=set(d.intent(q)["categories"])
+    f=d.intent(q)
+    original=set(f['categories'])
     if original:
         cats=cats&original
     if not cats:return None
     eligible=[]
     for r in rows:
         if r["category"] not in cats:continue
-        if intent=="cold" and not r["winter"]:continue
+        if (intent=="cold" or f["winter"]) and not r["winter"]:continue
         if intent in ("heat","rain") and not policy.evidence(r,intent):continue
-        if intent=="glasses" and not r["glasses"]:continue
+        if (intent=="glasses" or f["glasses"]) and not r["glasses"]:continue
         eligible.append(r)
     eligible.sort(key=lambda r:(r["source_kind"]!="public_demo",r["price"] is None,r["price"] or 0,r["sku"]))
     # Show distinct equipment types first for broad outfit questions.
