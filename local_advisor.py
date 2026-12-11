@@ -43,15 +43,24 @@ def safe_expansion(q,rows):
     if any(b in words or (len(b)>3 and any(len(w)>=3 and b.startswith(w) for w in words)) for b in brands):return False
     return True
 
+def safe_name_suggestions(q):
+    s=d.norm(q)
+    f=d.intent(s)
+    return not (re.search(r'\d|\b(?:bez|ne|nechci|krome|od|nad|do|max|min|skladem|ihned|velikost\w*|ece)\b',s) or f["part"] or f["negative"] or f["stock"] or f["size"] or f["homologation"] or f["max_price"] is not None)
+
 def pool(query,baseline,rows):
     # Existing verified results first. Never send private products to the model.
     existing=[r for r in baseline["results"] if r["source_kind"]!="owner_upload"]
     if existing:return existing[:12]
-    if question_like(query) or not safe_expansion(query,rows):return []
+    if question_like(query) or not safe_name_suggestions(query):return []
     words=re.findall(r'[a-z]+',d.norm(query))
     if not words or len(words)>5:return []
     candidates=[]
+    corrected,_=spell.correct(d.norm(query),[d.norm(r['name']) for r in rows],[d.norm(r['brand']) for r in rows])
+    f=d.intent(corrected);brands=d.brand_constraints(f['words'],rows)
     for r in rows:
+        if brands and not d.matches_brand(r,brands):continue
+        if f['categories'] and r['category'] not in f['categories']:continue
         # Fuzzy names for explicit suggestions only; not automatic substitution.
         tokens,_,_=d.text_fields(r["name"],r["brand"],"","",r["description"])
         points=0
@@ -149,7 +158,7 @@ def enhance(query,baseline):
             original.sort(key=lambda r:(r["source_kind"]!="public_demo",preferred.get(r["sku"],999)))
             return dict(result,results=original,engine="ai_name")
         # No exact result: user must select a real candidate name explicitly.
-        if safe_expansion(query,rows):
+        if safe_name_suggestions(query):
             names=[r["name"] for r in chosen if r["source_kind"]=="public_demo"]
             return dict(result,suggestions=list(dict.fromkeys(baseline.get("suggestions",[])+names))[:5],engine="ai_name_suggestion")
     return result
