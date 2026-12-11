@@ -25,8 +25,9 @@ def distance(a,b):
 
 @lru_cache(maxsize=16)
 def vocabulary(names,brands):
-    brand_words={w for b in brands for w in re.findall(r'[a-z]+',b) if len(w)>=3}
-    words=TERMS|brand_words|{w for n in names for w in re.findall(r'[a-z]+',n) if len(w)>=4}
+    exact_brands={w for b in brands for w in re.findall(r'[a-z]+',b) if len(w)>=3}
+    brand_words={w for w in exact_brands if len(w)>=4}
+    words=TERMS|exact_brands|{w for n in names for w in re.findall(r'[a-z]+',n) if len(w)>=4}
     return tuple(sorted(words)),frozenset(brand_words)
 
 @lru_cache(maxsize=8192)
