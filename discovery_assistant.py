@@ -82,7 +82,7 @@ def fixtures(model,year,part,query,budget=None,strict=False):
         rows.append(dict(r,reason='Pouze syntetická vazba model/rok',image_kind='missing',fitment_kind='synthetic_demo',cart_allowed=False))
     return rows
 
-def assist(query,state=None,clear_vehicle=False):
+def assist(query,state=None,clear_vehicle=False,use_ai=False):
     if not isinstance(query,str) or len(query)>500:raise ValueError('Dotaz musí mít nejvýše 500 znaků.')
     s=d.norm(query);state=clean_state(state)
     if clear_vehicle:state=clean_state({})
@@ -163,6 +163,8 @@ def assist(query,state=None,clear_vehicle=False):
     if not measured:
         import hybrid_preview
         if hybrid_preview.enabled():result=hybrid_preview.search(item_query,result)
+        import local_advisor
+        if use_ai and local_advisor.enabled():result=local_advisor.enhance(item_query,result)
     state['pending']='';state['item']=item_query[:200]
     items=result['results']
     if measured:
@@ -195,4 +197,4 @@ def assist(query,state=None,clear_vehicle=False):
     options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
-    return response(state,items,message=result.get('advice') or result['message'],question='Myslíte některý z těchto názvů?' if not items and options else '',options=options,engine=result.get('engine','rules'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+    return response(state,items,message=result.get('advice') or result['message'],question='Myslíte některý z těchto názvů?' if not items and options else '',options=options,engine=result.get('engine','rules'),ai_available=local_advisor.enabled(),ai_status=result.get('ai_status',''),ai_intent=result.get('ai_intent',''),ai_ms=result.get('ai_ms'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
