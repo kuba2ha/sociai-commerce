@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Respond to owner usability feedback: compact anchored panel, progressive results, collapsed filters, conservative typo correction before intent recognition, cached lexical fields, exact model numbers, local guidance and visible correction. Previous CI 57e360c5 succeeded; new tests pending. No production latency claims.
 - Add researched photo references for all 17 public records, labelled category examples for synthetic/imported records, source links, larger images, comparison thumbnails and real-product filter. Images load in browser; remote delivery and reuse rights remain unverified. Previous CI run at b15e8153 succeeded; new tests pending.
 - Owner reported Windows baseline test suite OK after SQLite cleanup; browser logs confirm local HTTP 200, not live OpenAI success.
 - Add isolated Discovery overlay and demo catalogue with local XLSX import; synthetic products labelled, private data excluded from cloud payload. No production fitment or vector index.

@@ -1,9 +1,10 @@
 """Local Discovery presentation catalogue. Never use as real inventory."""
-import csv, re, functools, difflib, time
+import csv, re, functools, time
 from pathlib import Path
 import app as core
 import commerce2
 import discovery_photos
+import discovery_spell
 
 ROOT=Path(__file__).resolve().parent
 XLSX=ROOT/'data/demo-source/vyklopacky.xlsx'
@@ -84,36 +85,71 @@ def intent(q):
     s=re.sub(r'\b(?:do|pod|maximalne)\s*\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram|cm|mm)\b',' ',s)
     f=core.parse(s)
     cats=set()
-    rules={'modular':r'\b(?:vyklop\w*|vyklap\w*|modular\w*|flip.up)\b','integral':r'\b(?:integral\w*|full.face)\b','open':r'\b(?:otevren\w*|jet)\b','jacket':r'\bbund\w*\b','base':r'\b(?:termopradl\w*|termotr\w*|funkcni pradl\w*)\b','gloves':r'\brukavic\w*\b','pants':r'\bkalhot\w*\b','boots':r'\b(?:boty|obuv)\b','neck':r'\b(?:kukl\w*|nakrcnik\w*)\b','intercom':r'\binterkom\w*\b'}
+    rules={'modular':r'\b(?:vyklop\w*|vyklap\w*|preklap\w*|modular\w*|flip.up)\b','integral':r'\b(?:integral\w*|full.face)\b','open':r'\b(?:otevren\w*|jet)\b','jacket':r'\bbund\w*\b','base':r'\b(?:termopradl\w*|termotr\w*|funkcni pradl\w*)\b','gloves':r'\brukavic\w*\b','pants':r'\bkalhot\w*\b','boots':r'\b(?:boty|obuv)\b','neck':r'\b(?:kukl\w*|nakrcnik\w*)\b','intercom':r'\binterkom\w*\b'}
     for k,p in rules.items():
         if re.search(p,s):cats.add(k);s=re.sub(p,' ',s)
-    winter=bool(re.search(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|termopradl\w*)\b',norm(q)))
+    winter=bool(re.search(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|termopradl\w*|zahrat\w*|mrznu)\b',norm(q))) and not bool(re.search(r'\b(?:teple|teplem|horke|horkem)\s+pocasi\b',norm(q)))
     glasses=bool(re.search(r'\b(?:bryl\w*|dioptrick\w*)\b',s))
     if f['helmet'] and not cats:cats=HELMETS.copy()
     if winter and not cats:cats=WARM.copy()
     if 'base' in cats and 'termo' in norm(q):winter=True
     part=bool(re.search(r'\b(?:destick\w*|filtr\w*|retez\w*|padak\w*|drzak\w*|plexi|baterie|dil\w*)\b',norm(q)))
-    p=re.search(r'\b(?:do|pod|maximalne|max)\s*(\d+(?:[.,]\d+)?)',s)
-    budget=float(p[1].replace(',','.')) if p else None
+    p=re.search(r'\b(do|pod|maximalne|max)\s*(\d+(?:[.,]\d+)?)',s)
+    budget=float(p[2].replace(',','.')) if p else None
+    strict_budget=bool(p and p[1]=='pod')
     if p:s=s[:p.start()]+' '+s[p.end():]
     size=f['size']
     s=re.sub(r'\bvelikost(?:i)?\s*(?:xxxl|xxl|2xl|3xl|xl|xs|s|m|l|\d{2})\b',' ',s)
     s=re.sub(r'\b22[., ]?0[56]\b',' ',s)
     s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|jezdit|nosim|termo\w*)\b',' ',s)
-    words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','neco','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky'}]
-    return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
+    words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','neco','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky','je','jak','jakou','jake','jezdim','jizdu','jizdy','kdyz','hodne','nejakou','nejake','zahrat','mrznu'}]
+    return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,strict_budget=strict_budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
+
+@functools.lru_cache(maxsize=8192)
+def text_fields(name,brand,pn,sku,description):
+    title=norm(' '.join([name,brand,pn,sku]))
+    return tuple(re.findall(r'[a-z0-9]+',title)),frozenset(re.findall(r'[a-z0-9]+',norm(description))),title
 
 def score(r,words):
-    title=norm(' '.join([r['name'],r['brand'],r.get('pn',''),r['sku']]))
-    desc=norm(r['description'])
-    ts=title.split()
+    ts,desc,title=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
+    title_set=set(ts)
     points=0
     for w in words:
-        if w in title:points+=8
-        elif w in desc:points+=2
-        elif len(w)>=4 and any(difflib.SequenceMatcher(None,w,t).ratio()>=.82 for t in ts):points+=3
+        if w in title_set:points+=12
+        elif any(c.isdigit() for c in w):
+            # Model identifiers are not approximate matches. A split identifier is fine.
+            if w in re.findall(r'[a-z0-9]+',title.replace('-','')):points+=10
+            elif w.isdigit() and any(re.fullmatch(r'[a-z]+'+re.escape(w),t) for t in ts):points+=8
+            else:return None
+        elif len(w)>=3 and any(t.startswith(w) for t in ts):points+=6
+        elif w in desc:points+=3
+        elif len(w)>=4 and any(t.startswith(w) for t in desc):points+=2
         else:return None
     return points
+
+def brand_constraints(words,items):
+    aliases={}
+    for r in items:
+        b=norm(r['brand'])
+        if b:
+            aliases[b]=b
+            if b.endswith(' helmets'):aliases[b.split()[0]]=b.split()[0]
+    found={a for a in aliases if a in words}
+    return found
+
+def matches_brand(row,brands):
+    b=norm(row['brand'])
+    return any(b==x or b.startswith(x+' ') for x in brands)
+
+def local_advice(f,items):
+    if not items:return ''
+    if f['winter'] and not (set(f['categories']) & HELMETS):
+        if len(f['categories'])>1:
+            return 'Do chladu se hodí vrstvení: funkční spodní vrstva, ochranná bunda s izolací a zimní rukavice. Vyber kategorii nebo doplň rozpočet.'
+        return 'Vybírej podle tepelné izolace a popisu. Samotná tepelná vložka nezaručuje vhodnost do každé zimní teploty.'
+    if f['glasses']:return 'U přileb s přípravou pro brýle je stále důležité vyzkoušet správnou velikost a pohodlí s vlastními brýlemi.'
+    if set(f['categories']) & HELMETS:return 'Výběr můžeš zúžit podle rozpočtu, typu přilby a velikosti. U helmy je nejdůležitější správné usazení.'
+    return ''
 
 def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None,real_only=False):
     if not isinstance(query,str) or not 1<=len(query.strip())<=500:raise ValueError('Dotaz musí mít 1–500 znaků.')
@@ -121,10 +157,17 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     if vehicle and vehicle not in BIKES:raise ValueError('Neznámý demo motocykl.')
     if budget is not None:
         if type(budget) not in (int,float) or not 0<=budget<=1000000:raise ValueError('Neplatný rozpočet.')
-    t=time.perf_counter();f=intent(query);items=list(catalogue() if rows is None else rows)
+    t=time.perf_counter();items=list(catalogue() if rows is None else rows)
+    corrected,corrections=discovery_spell.correct(norm(query),[norm(r['name']) for r in items],[norm(r['brand']) for r in items])
+    # Join split model names (FF 902 -> FF902) only when that exact model token exists.
+    known={token for r in items for token in re.findall(r'[a-z]+\d+[a-z0-9]*',norm(r['name']))}
+    corrected=re.sub(r'\b([a-z]{1,5})\s+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],corrected)
+    f=intent(corrected)
+    brands=brand_constraints(f['words'],items)
+    if brands:f['words']=[w for w in f['words'] if w not in brands]
     max_price=min([x for x in (budget,f['max_price']) if x is not None],default=None)
     def answer(results,message,mode='Lokální vyhledávání',total=None):
-        return {'results':results,'total':len(results) if total is None else total,'filters':f|{'max_price':max_price},'message':message,'mode':mode,'elapsed_ms':round((time.perf_counter()-t)*1000),'categories':LABELS,'vehicle':BIKES.get(vehicle,'')}
+        return {'results':results,'total':len(results) if total is None else total,'filters':f|{'max_price':max_price},'message':message,'mode':mode,'elapsed_ms':round((time.perf_counter()-t)*1000),'corrections':corrections,'corrected_query':corrected if corrections else '', 'advice':local_advice(f,results),'categories':LABELS,'vehicle':BIKES.get(vehicle,'')}
     if f['part']:return answer([],'Pro tento díl nemáme ověřené vazby na motocykly. Vyber motocykl pro ukázku budoucího konfigurátoru; skutečnou kompatibilitu zatím nelze potvrdit.')
     if f['strict_weight'] or f['negative']:return answer([],'Tento přesný požadavek zatím není podporovaný v prezentačním indexu. Zkus jiné upřesnění.')
     cats=set(f['categories'])
@@ -135,20 +178,29 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     ranked=[]
     for r in items:
         if real_only and r['source_kind']=='synthetic_demo':continue
+        if brands and not matches_brand(r,brands):continue
         if cats and r['category'] not in cats:continue
         if f['winter'] and not r['winter']:continue
         if f['glasses'] and not r['glasses']:continue
         if max_price is not None and (r['price'] is None or r['price']>max_price):continue
+        if f['strict_budget'] and r['price'] is not None and r['price']>=f['max_price']:continue
         if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):continue
         if f['homologation'] and f['homologation'] not in r['homologation']:continue
         if f['size'] and f['size'] not in r['sizes'].split(','):continue
         points=score(r,f['words'])
         if points is None:continue
-        if not (cats or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
+        if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
     ranked.sort(key=lambda x:(-x[0],-x[1],x[2]['price'] is None,x[2]['price'] or 0,x[2]['sku']))
     selected=[r for _,_,r in ranked]
+    # Broad outfit queries: surface multiple useful categories before more of the same.
+    if f['winter'] and len(cats)>1 and sort=='relevance':
+        first=[];rest=[];seen=set()
+        for r in selected:
+            if r['category'] in seen:rest.append(r)
+            else:first.append(r);seen.add(r['category'])
+        selected=first+rest
     if sort=='price_asc':selected.sort(key=lambda r:(r['price'] is None,r['price'] or 0))
     if sort=='price_desc':selected.sort(key=lambda r:(r['price'] is None,-(r['price'] or 0)))
     total=len(selected);mode='Lokální relevance + filtry'
@@ -159,14 +211,17 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if ai_search.configured() and candidates:
             try:
                 # The shared API helper sees only the allowlisted fields.
-                ids=ai_search.select_remote(query,candidates)
+                ids=ai_search.select_remote(corrected,candidates)
                 lookup={r['sku']:r for r in candidates}
-                selected=[lookup[i] for i in dict.fromkeys(ids) if i in lookup]+[r for r in selected if r['source_kind']=='owner_upload']
-                total=len(selected);mode='OpenAI výběr z max. 24 položek + lokální import'
+                chosen=[lookup[i] for i in dict.fromkeys(ids) if i in lookup]
+                if chosen:
+                    selected=chosen+[r for r in selected if r['source_kind']=='owner_upload']
+                    total=len(selected);mode='OpenAI výběr z max. 24 položek + lokální import'
+                else:mode='AI nepotvrdila shodu · původní lokální návrhy'
             except Exception:mode='Lokální výsledky · OpenAI nedostupné'
         else:mode='Lokální výsledky · OpenAI není nastaveno nebo není vhodný vzorek'
     out=[]
-    for r in selected[:36]:
+    for r in selected[:24]:
         reason=[]
         if f['winter']:reason.append('tepelná vložka nebo zimní určení')
         if f['glasses']:reason.append('popis uvádí přípravu pro brýle')

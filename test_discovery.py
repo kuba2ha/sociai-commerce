@@ -61,3 +61,38 @@ class DiscoveryTests(unittest.TestCase):
         r=self.search('helma',real_only=True)
         self.assertGreater(r['total'],0)
         self.assertTrue(all(x['source_kind']!='synthetic_demo' for x in r['results']))
+
+    def test_typo_helmet(self):
+        r=self.search('hemla do 2')
+        self.assertGreater(r['total'],0)
+        self.assertTrue(r['corrections'])
+        self.assertTrue(all(x['category'] in d.HELMETS and x['price']<=2000 for x in r['results']))
+    def test_typo_brand(self):
+        for q,b in [('scropion','Scorpion'),('shrk','Shark'),('schuberth','Schuberth')]:
+            r=self.search(q)
+            self.assertGreater(r['total'],0,q)
+            self.assertTrue(all(x['brand']==b for x in r['results']),q)
+    def test_typo_winter(self):
+        r=self.search('zimni budna do 5000 kc')
+        self.assertGreater(r['total'],0)
+        self.assertTrue(all(x['category']=='jacket' and x['winter'] and x['price']<=5000 for x in r['results']))
+    def test_model_digits(self):
+        r=self.search('LS2 ff 902')
+        self.assertIn('MV-1256711',{x['sku'] for x in r['results']})
+        self.assertEqual(self.search('LS2 ff 903')['total'],0)
+    def test_no_guess_unknown(self):
+        self.assertEqual(self.search('zzqxwv')['total'],0)
+    def test_conversational_cold(self):
+        r=self.search('je mi zima na motorce')
+        self.assertGreater(r['total'],0)
+        self.assertGreaterEqual(len({x['category'] for x in r['results'][:6]}),3)
+        self.assertTrue(r['advice'])
+    def test_strict_budget_boundary(self):
+        r=self.search('helma pod 1999 Kč')
+        self.assertTrue(all(x['price']<1999 for x in r['results']))
+    def test_typos_keep_explicit_price(self):
+        self.assertEqual(self.search('hemla do 2 Kč')['total'],0)
+    def test_spell_distance(self):
+        import discovery_spell as s
+        self.assertEqual(s.distance('hemla','helma'),1)
+        self.assertEqual(s.distance('scropion','scorpion'),1)
