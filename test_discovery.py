@@ -132,3 +132,18 @@ class DiscoveryTests(unittest.TestCase):
         self.assertFalse(r['suggestions'])
     def test_model_completion_preserves_budget(self):
         self.assertFalse(self.search('ls2 ff90 do 1000')['suggestions'])
+
+    def test_exact_short_brand_is_not_corrected(self):
+        for q in ["ixs lor","ixs lorni"]:
+            r=self.search(q)
+            self.assertIn("MV-1093689",{x["sku"] for x in r["results"]},q)
+            self.assertTrue(all(d.norm(x["brand"])=="ixs" for x in r["results"]))
+    def test_contextual_two_edits_keep_model_and_budget(self):
+        r=self.search("ls2 ff902 socp")
+        self.assertIn("MV-1256711",{x["sku"] for x in r["results"]})
+        self.assertFalse(self.search("ls2 ff903 socp")["results"])
+        self.assertFalse(self.search("ls2 ff902 socp do 1000 kc")["results"])
+    def test_contextual_fallback_does_not_change_known_words(self):
+        r=next(x for x in self.rows if x["sku"]=="MV-1256711")
+        self.assertIsNone(d.contextual_name_score(r,["ff903","socp"],{"ls2"},set()))
+        self.assertIsNone(d.contextual_name_score(r,["ff902","socp"],{"ls2"},{"socp"}))
