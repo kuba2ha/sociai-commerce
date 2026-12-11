@@ -69,6 +69,13 @@ def resolve(query,baseline,use_ai=False):
     result=baseline
     if hybrid.enabled() and not re.search(r"\b(?:ne|neni|nejsem|nejsou|bez|nechci|nikoli|krome)\b",d.norm(query)) and not baseline["filters"].get("negative") and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
         result=hybrid.search(query,baseline)
+    # Optional clarification: no automatic products from semantic classification.
+    import semantic_suggestions as semantic
+    if semantic.enabled() and not result["results"] and not result.get("suggestions") and semantic.question_like(query):
+        if not semantic.eligible(query,advisor.public_rows()):
+            return dict(result,ai_available=False)
+        if use_ai:return semantic.clarify(query,result)
+        return dict(result,ai_available=True)
     # Ask Qwen only for unresolved requests without a clear intent, exact digits,
     # known completions or already usable results. The existing model adapter
     # further checks constraints and candidate provenance.
