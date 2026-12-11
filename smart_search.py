@@ -8,8 +8,8 @@ import local_advisor as advisor
 import hybrid_preview as hybrid
 
 PATTERNS={
- "cold":r"\b(?:zim\w*|mrzn\w*|promrz\w*|chlad\w*|prochlad\w*|zahrat|zahral\w*|tepl\w*)\b",
- "heat":r"\b(?:potim|potit|pocen\w*|zpocen\w*|propocen\w*|prehriv\w*|hork\w*|vedr\w*|odvod\s+potu)\b",
+ "cold":r"\b(?:zim\w*|mrzn\w*|promrz\w*|chlad\w*|prochlad\w*|zahrat|zahral\w*)\b|\btepl(?:e|ou|a|y|ych)\s+(?:oblec\w*|bund\w*|rukavic\w*|vrstv\w*|pradl\w*|kalhot\w*)\b",
+ "heat":r"\b(?:potim|potit|pocen\w*|zpocen\w*|propocen\w*|prehriv\w*|hork\w*|vedr\w*|odvod\s+potu)\b|\b(?:je\s+mi|byva\s+mi|mam)\s+(?:moc\s+)?teplo\b",
  "rain":r"\b(?:dest\w*|prsi|prset|mokn\w*|promok\w*|nepromok\w*|vodoodol\w*|vodeodol\w*)\b",
  "beginner":r"\b(?:zacin\w*|zacatecn\w*|zacat\w*|prvni\s+jizd\w*|prvni\s+motork\w*)\b",
  "glasses":r"\b(?:bryl\w*|dioptrick\w*)\b",
@@ -30,7 +30,7 @@ def broad_intent(query):
     s=d.norm(query)
     # Do not broaden numeric constraints, exclusions or multi-intent queries.
     if re.search(r"\d",s):return None
-    if re.search(r"\b(?:ne|bez|nechci|jen|pouze|nikoli|krome|nesmi|musi|nutne|skladem)\b",s):return None
+    if re.search(r"\b(?:ne|neni|nejsem|nejsou|bez|nechci|jen|pouze|nikoli|krome|nesmi|musi|nutne|skladem)\b",s):return None
     hits=signals(s)
     if len(hits)!=1:return None
     # Remove recognized intent expressions before checking all residual tokens.
@@ -63,7 +63,7 @@ def resolve(query,baseline,use_ai=False):
     # Strong lexical matches are sufficient. Keep their ordering and constraints.
     # BGE remains available for explicitly recognized semantic evidence requests.
     result=baseline
-    if hybrid.enabled() and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
+    if hybrid.enabled() and not baseline["filters"].get("negative") and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
         result=hybrid.search(query,baseline)
     # Ask Qwen only for unresolved requests without a clear intent, exact digits,
     # known completions or already usable results. The existing model adapter
