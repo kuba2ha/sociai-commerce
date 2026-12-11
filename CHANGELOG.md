@@ -1,6 +1,8 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Context-only bike controls and cart visibility; import 11 sourced supplier samples via normalized CSV, one separately labelled public supplier accessory reference. No native feed connection or actual orders. Previous c5da9557 passed 95/95 tests on Windows and Linux; this revision requires CI and browser validation.
+
 - Minimal contextual assistant: original search input, vehicle/year questions, explicit synthetic fitment fixtures, demo-only size tables, in-memory simulated cart, no live orders or cloud calls. Preserve existing search API and photos. Previous f49bdc80 Windows/Linux CI passed; new tests authored.
 - Respond to owner usability feedback: compact anchored panel, progressive results, collapsed filters, conservative typo correction before intent recognition, cached lexical fields, exact model numbers, local guidance and visible correction. Previous CI 57e360c5 succeeded; new tests pending. No production latency claims.
 - Add researched photo references for all 17 public records, labelled category examples for synthetic/imported records, source links, larger images, comparison thumbnails and real-product filter. Images load in browser; remote delivery and reuse rights remain unverified. Previous CI run at b15e8153 succeeded; new tests pending.
