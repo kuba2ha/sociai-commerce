@@ -5,8 +5,8 @@ class DiscoveryTests(unittest.TestCase):
     def setUp(self):self.rows=d.public_sample()+d.synthetic()
     def search(self,q,**kw):return d.search(q,rows=self.rows,**kw)
     def test_sample(self):
-        self.assertEqual(len(self.rows),379)
-        self.assertEqual(len({r['sku'] for r in self.rows}),379)
+        self.assertEqual(len(self.rows),544)
+        self.assertEqual(len({r['sku'] for r in self.rows}),544)
     def test_budget(self):
         x=self.search('helma do 2')
         self.assertGreater(x['total'],0)
@@ -96,3 +96,28 @@ class DiscoveryTests(unittest.TestCase):
         import discovery_spell as s
         self.assertEqual(s.distance('hemla','helma'),1)
         self.assertEqual(s.distance('scropion','scorpion'),1)
+
+
+    def test_incomplete_title_and_typos(self):
+        cases=[
+            ('scor exo','MV-392978'),
+            ('scrop exo','MV-392978'),
+            ('scorpion exo930','MV-392978'),
+            ('scorpion exo 930','MV-392978'),
+            ('ls2 ff','MV-1256711'),
+            ('ls2 ff902 sco','MV-1256711'),
+            ('shar rid','MV-1274659'),
+            ('shark rdiill','MV-1274659'),
+            ('richa gothm','MV-1280563'),
+            ('sixs ts2l','MV-1375306'),
+            ('sxs ts2l','MV-1375306'),
+            ('sixs bt ts','MV-1375306'),
+        ]
+        for q,sku in cases:
+            with self.subTest(q=q):
+                r=self.search(q)
+                self.assertIn(sku,{x['sku'] for x in r['results'][:5]})
+    def test_wrong_numeric_code_stays_unknown(self):
+        for q in ['ls2 ff903','scorpion exo931','sixs ts3l']:
+            with self.subTest(q=q):
+                self.assertFalse(self.search(q)['results'])
