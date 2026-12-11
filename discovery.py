@@ -138,6 +138,29 @@ def score(r,words):
         else:return None
     return points
 
+def contextual_name_score(row,words,brands):
+    """Conservative second chance only for an anchored catalogue title.
+    All terms must match distinct title words or the exact model identifier.
+    At most one residual alphabetic word may need up to two edits.
+    """
+    if not brands or not words:return None
+    ts,_,title=text_fields(row['name'],row['brand'],row.get('pn',''),'', '')
+    exact_code=any(any(c.isdigit() for c in w) and w in ts for w in words)
+    # No approximate numbers, SKUs or alphanumeric identifiers.
+    alpha={t for t in ts if t.isalpha() and len(t)>=4}
+    points=0;edits=0;used_fuzzy=False
+    for w in words:
+        if w in ts:points+=12;continue
+        if any(c.isdigit() for c in w):return None
+        if len(w)>=2 and any(t.startswith(w) for t in ts):points+=6;continue
+        if used_fuzzy or not w.isalpha() or w in discovery_spell.PROTECTED:return None
+        # A three-letter residual is only trustworthy with an exact code anchor.
+        if len(w)<(3 if exact_code else 4):return None
+        ds=[discovery_spell.distance(w,t) for t in alpha if abs(len(w)-len(t))<=2]
+        if not ds or min(ds)>2:return None
+        edits=min(ds);used_fuzzy=True;points+=5-edits
+    return points if used_fuzzy else None
+
 def brand_constraints(words,items):
     aliases={}
     for r in items:
@@ -218,7 +241,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         selected=HELMETS if category=='helmet' else {category}
         cats=cats&selected if cats else selected
         if not cats:return answer([],'Zvolená kategorie neodpovídá dotazu.')
-    ranked=[]
+    ranked=[];approximate=[]
     for r in items:
         if real_only and r['source_kind']=='synthetic_demo':continue
         if brands and not matches_brand(r,brands):continue
@@ -231,10 +254,24 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if f['homologation'] and f['homologation'] not in r['homologation']:continue
         if f['size'] and f['size'] not in r['sizes'].split(','):continue
         points=score(r,f['words'])
-        if points is None:continue
+        if points is None:
+            # Only on a failed normal match, within the SAME hard filters.
+            # Exclude conversational requests, explicit negative/unknown constraints,
+            # and exact words that are already valid global catalogue tokens.
+            if brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)):
+                fallback=contextual_name_score(r,f['words'],brands)
+                if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
+            continue
         if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
+    recovered=False
+    if not ranked and approximate:
+        approximate.sort(key=lambda x:(-x[0],-x[1],x[2]['sku']))
+        # Require a unique highest-scoring title; don't silently choose between
+        # equally plausible products. Exact-model ambiguity is still possible.
+        if len(approximate)==1 or approximate[0][0]>approximate[1][0]:
+            ranked=[approximate[0]];recovered=True
     ranked.sort(key=lambda x:(-x[0],-x[1],x[2]['price'] is None,x[2]['price'] or 0,x[2]['sku']))
     selected=[r for _,_,r in ranked]
     # Broad outfit queries: surface multiple useful categories before more of the same.
@@ -270,7 +307,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if f['glasses']:reason.append('popis uvádí přípravu pro brýle')
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
-        out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':', '.join(reason) or 'shoda názvu, kategorie nebo parametrů'})
+        out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':('Přibližná shoda názvu; ověřte model' if recovered else ', '.join(reason) or 'shoda názvu, kategorie nebo parametrů')})
     result=answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)
     if not out and not category and budget is None and not stock and not real_only and not vehicle:
         result['suggestions']=model_suggestions(corrected,items)
