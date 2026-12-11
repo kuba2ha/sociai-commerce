@@ -162,9 +162,11 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     result=d.search(item_query)
     if not measured:
         import hybrid_preview
-        if hybrid_preview.enabled():result=hybrid_preview.search(item_query,result)
-        import local_advisor
-        if use_ai and local_advisor.enabled():result=local_advisor.enhance(item_query,result)
+        import local_advisor, smart_search
+        if smart_search.enabled():result=smart_search.resolve(item_query,result,use_ai)
+        else:
+            if hybrid_preview.enabled():result=hybrid_preview.search(item_query,result)
+            if use_ai and local_advisor.enabled():result=local_advisor.enhance(item_query,result)
     state['pending']='';state['item']=item_query[:200]
     items=result['results']
     if measured:
@@ -193,8 +195,8 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         # Put synthetic size demonstrations first, clearly separated from real products.
         items.sort(key=lambda r:not bool(r.get('suggested_size')))
         return response(state,items[:24],message='Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.',sizing=True,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
-    for r in items:r['cart_allowed']=r['price'] is not None and (r['stock'] is None or r['stock']>0)
+    for r in items:r['cart_allowed']=r.get('cart_allowed',True) and r['price'] is not None and (r['stock'] is None or r['stock']>0)
     options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
-    return response(state,items,message=result.get('advice') or result['message'],question='Myslíte některý z těchto názvů?' if not items and options else '',options=options,engine=result.get('engine','rules'),ai_available=local_advisor.enabled(),ai_status=result.get('ai_status',''),ai_intent=result.get('ai_intent',''),ai_ms=result.get('ai_ms'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+    return response(state,items,message=result.get('advice') or result['message'],question='Myslíte některý z těchto názvů?' if not items and options else '',options=options,engine=result.get('engine','rules'),ai_available=result.get('ai_available',local_advisor.enabled()),ai_status=result.get('ai_status',''),ai_intent=result.get('ai_intent',''),ai_ms=result.get('ai_ms'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
