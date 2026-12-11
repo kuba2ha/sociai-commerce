@@ -1,0 +1,10 @@
+{"type":"vehicle","id":"demo-mt07-2020","label":"DEMO Yamaha MT-07 2020","year":2020,"aliases":["yamaha mt-07","mt-07"]}
+{"type":"vehicle","id":"demo-mt07-2021","label":"DEMO Yamaha MT-07 2021","year":2021,"aliases":["yamaha mt-07","mt-07"]}
+{"type":"product","id":"D1","name":"DEMO Zimní termotriko","category":"base_layer","price":890,"winter":true,"winter_evidence":"Fiktivní testovací parametr: zimní izolace","gender":"unisex","stock":5,"description":"Fiktivní zimní spodní vrstva"}
+{"type":"product","id":"D2","name":"DEMO Zateplená cestovní bunda","category":"jacket","price":3990,"winter":true,"winter_evidence":"Fiktivní testovací parametr: tepelná vložka","gender":"men","stock":2}
+{"type":"product","id":"D3","name":"DEMO Letní funkční triko","category":"base_layer","price":690,"winter":false,"gender":"unisex","stock":4}
+{"type":"product","id":"D4","name":"DEMO Zimní rukavice","category":"gloves","price":1590,"winter":true,"winter_evidence":"Fiktivní testovací parametr: zimní izolace","gender":"unisex","stock":0}
+{"type":"product","id":"D5","name":"DEMO Brzdové destičky A","category":"brake_pads","price":890,"description":"Fiktivní testovací díl, není skutečným doporučením"}
+{"type":"product","id":"D6","name":"DEMO Brzdové destičky B","category":"brake_pads","price":990,"description":"Fiktivní testovací díl, není skutečným doporučením"}
+{"type":"fitment","vehicle_id":"demo-mt07-2020","product_id":"D5","source":"Syntetická testovací vazba, nikoli skutečná kompatibilita"}
+{"type":"fitment","vehicle_id":"demo-mt07-2021","product_id":"D6","source":"Syntetická testovací vazba, nikoli skutečná kompatibilita"}
