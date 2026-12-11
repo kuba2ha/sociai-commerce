@@ -131,6 +131,13 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed(): return self.reply({'error':'Pouze localhost.'},403)
   p=urllib.parse.urlsplit(self.path).path
   if p=='/': return self.reply((ROOT/'web/index.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/motovsem-snapshot': return self.reply((ROOT/'web/motovsem-snapshot.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/snapshot/home.png':
+   path=ROOT/'local_snapshot'/'home.png'
+   return self.reply(path.read_bytes(),typ='image/png') if path.is_file() else self.reply({'error':'Snímek zatím není zachycen.'},404)
+  if p=='/snapshot/geometry.json':
+   path=ROOT/'local_snapshot'/'geometry.json'
+   return self.reply(path.read_bytes(),typ='application/json; charset=utf-8') if path.is_file() else self.reply({'error':'Geometrie zatím není zachycena.'},404)
   if p=='/motovsem-demo': return self.reply((ROOT/'web/motovsem-demo.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/api/motovsem/ai-status':
    import ai_search

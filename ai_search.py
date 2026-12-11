@@ -2,7 +2,7 @@
 The model sees only product records, query, and server-side constraints.
 It can return IDs, never product facts. A hard-filtered shortlist is enforced again.
 """
-import json, os, re, threading, time, urllib.request, unicodedata
+import json, os, re, threading, time, urllib.request, urllib.error, unicodedata
 from collections import OrderedDict
 import app as core
 
@@ -18,13 +18,22 @@ def normalize(q):
     s=re.sub(r"(?<=\d)[ .](?=\d{3}(?:\D|$))","",s)
     s=re.sub(r"\b(?:max\.?|nejvyse|maximalne|nejdraz|ne vice nez|ne vic nez)\s*(?=\d)","do ",s)
     s=re.sub(r"\b(?:minimalne|nejmene|alespon)\s*(?=\d)","od ",s)
+    # In the helmet pilot, a bare 1–2 digit amount after a budget term means thousands.
+    # An explicit currency or measurement unit always wins.
+    s=re.sub(r"\b(do|pod|od|nad)\s+([1-9]\d?(?:[.,]\d{1,2})?)(?![\d.,])(?=\s*(?:$|[!?;]|(?:ece|p/j|skladem|velikost|korunovy|a|s|v|pro|bez|na)\b))",lambda m:m[1]+" "+str(round(float(m[2].replace(',','.'))*1000))+" kc",s)
     return s
 def hard_constraints(q,rows):
-    s=normalize(q); f=core.parse(s)
+    s=normalize(q)
+    # Weight is never a price. Keep it as a separate strict condition.
+    weight=re.search(r"\b(do|pod|maximalne|nejvyse)\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gramu|gram)\b",s)
+    price_text=s[:weight.start()]+' '+s[weight.end():] if weight else s
+    f=core.parse(price_text)
+    f['max_weight_g']=(float(weight[2].replace(',','.'))*(1000 if weight[3]=='kg' else 1)) if weight else None
+    f['weight_strict']=bool(weight and weight[1]=='pod')
     f['words']=[]
-    low=re.search(r"\b(?:od|nad)\s*(\d+)(?:[.,](\d{1,2}))?\b",s)
-    high=re.search(r"\b(?:do|pod)\s*(\d+)(?:[.,](\d{1,2}))?\b",s)
-    between=re.search(r"\bmezi\s+(\d+)\s+(?:a|az)\s+(\d+)",s)
+    low=re.search(r"\b(?:od|nad)\s*(\d+)(?:[.,](\d{1,2}))?\b",price_text)
+    high=re.search(r"\b(?:do|pod)\s*(\d+)(?:[.,](\d{1,2}))?\b",price_text)
+    between=re.search(r"\bmezi\s+(\d+)\s+(?:a|az)\s+(\d+)",price_text)
     if low: f['min_price']=float(low[1]+('.'+low[2] if low[2] else ''))+(0.01 if low[0].startswith('nad') else 0)
     if high: f['max_price']=float(high[1]+('.'+high[2] if high[2] else ''))-(0.01 if high[0].startswith('pod') else 0)
     if between:f['min_price'],f['max_price']=map(float,between.groups())
@@ -55,6 +64,11 @@ def shortlist(q,rows):
         if f['homologation'] and not re.search(r'(?<!\d)'+re.escape(f['homologation'])+r'(?!\d)',r.get('homologation','')):continue
         if f['size'] and f['size'] not in re.split(r'[,; /]+',r.get('sizes','').upper()):continue
         if f['in_stock'] and not (r.get('stock') is not None and r['stock']>0):continue
+        if f.get('max_weight_g') is not None:
+            value=re.search(r'\b(\d{3,4})\s*g(?:\s*(?:±|\+/-)\s*(\d+)\s*g?)?',r.get('description',''),re.I)
+            if not value:continue
+            upper=int(value[1])+int(value[2] or 0)
+            if upper>f['max_weight_g'] or (f['weight_strict'] and upper==f['max_weight_g']):continue
         if f['brands'] and r['brand'] not in f['brands']:continue
         if r['brand'] in f['excluded_brands']:continue
         if re.search(r"\bp\s*/\s*j\b|\bdualni homologac",normalize(q)) and not re.search(r'p\s*/\s*j',r.get('homologation',''),re.I):continue
@@ -78,7 +92,7 @@ def select_remote(q,rows):
           "A missing fact is not proof; do not infer weight, noise, safety, compatibility or availability from brand, price or generic category. "
           "Recognize Czech inflections, common typos, synonyms and use cases from the supplied descriptions. If no record supports a requested mandatory fact, return an empty array. "
           "Do not return accessories for helmet queries; distinguish flip-up from flip-over. Return IDs only.")
-        payload={"model":model,"store":False,"instructions":instructions,"input":json.dumps({"query":q,"catalog":data},ensure_ascii=False),
+        payload={"model":model,"store":False,"instructions":instructions,"input":json.dumps({"query":normalize(q),"catalog":data},ensure_ascii=False),
           "max_output_tokens":768,"text":{"format":{"type":"json_schema","name":"catalog_matches","strict":True,"schema":schema}}}
         req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(payload).encode("utf-8"),headers={"Content-Type":"application/json","Authorization":"Bearer "+os.environ["OPENAI_API_KEY"].strip()},method="POST")
         with urllib.request.urlopen(req,timeout=35) as res: result=json.load(res)
@@ -106,5 +120,8 @@ def search(q,rows,fallback):
         ids=select_remote(q,candidates)
         lookup={r["sku"]:r for r in candidates}
         return answer([lookup[i] for i in dict.fromkeys(ids) if i in lookup],"OpenAI + ověření katalogu","Výběr podle významu dotazu; cena, sklad a parametry pocházejí z katalogu.")
+    except urllib.error.HTTPError as exc:
+        labels={401:"neplatný klíč (401)",403:"přístup zamítnut (403)",404:"model není dostupný (404)",429:"limit nebo kredit (429)"}
+        return safe_fallback("Pravidla – OpenAI nedostupné: "+labels.get(exc.code,"HTTP "+str(exc.code)))
     except Exception:
         return safe_fallback("Pravidla – OpenAI nedostupné")

@@ -22,7 +22,7 @@ function mount(config){
  const stock=el("span",r.stock==null?"Dostupnost neuvedena":r.stock>0?"Skladem celkem "+r.stock+" ks":"Není skladem");stock.className="muted";card.append(stock);if(r.homologation)card.append(el("small",r.homologation));
  try{if(r.url){const url=new URL(r.url,location.href);if(["https:","http:"].includes(url.protocol)){const a=el("a","Detail produktu");a.href=url.href;card.append(a);}}}catch{}
  grid.append(card);}
- if(!d.results.length){grid.append(el("p","Žádná ověřená shoda. Změňte dotaz nebo zkuste původní vyhledávání."),nativeButton());}
+ if(!d.results.length){grid.append(el("p",d.message||"Žádná ověřená shoda. Změňte dotaz nebo zkuste původní vyhledávání."),nativeButton());}else if(d.filters&&d.filters.max_price!=null){const note=el("p","Rozpočet: "+fmt.format(d.filters.max_price));note.className="muted";grid.prepend(note);}
  }
  async function run(useModel){cancel();const id=serial;const q=input.value.trim();if(q.length<2){panel.hidden=true;return;}if(q.length>1000){panel.hidden=false;status.textContent="Dotaz je příliš dlouhý.";grid.replaceChildren();return;}
  panel.hidden=false;status.textContent="Vyhledávám…";grid.replaceChildren();controller=new AbortController();const activeController=controller;const timeout=setTimeout(()=>activeController.abort(),useModel?70000:8000);
