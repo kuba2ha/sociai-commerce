@@ -35,7 +35,7 @@ function mount(cfg){
   if(!external||!r.image_url)return pic;
   try{const u=new URL(r.image_url),allowed=["www.classicride.fr","cdn.idealo.com","www.icasque.com","img.moto-obleceni.cz","www.infinitymotorcycles.com","cdn.motovsem.cz","imageflow.rad.eu","www.motovsem.cz","thebikercompany.co.uk","www.polo-motorrad.com","cf-cdn.motocard.com","www.oxfordaccessories.co.uk","shoplineimg.com"];if(u.protocol!=="https:"||!allowed.includes(u.hostname)||u.username||u.password)return pic;
    const img=E("img");img.alt=r.image_kind==="product"?r.name:"Ilustrační fotografie kategorie "+r.category_label;img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
-   img.onload=()=>{pic.replaceChildren(img);if(r.image_kind!=="product")pic.append(E("span","Ilustrační foto · jiný model","photo-note"));};img.onerror=()=>{pic.replaceChildren(placeholder);};img.src=u.href;
+   img.style.cssText="position:absolute;inset:0;opacity:0";pic.append(img);img.onload=()=>{img.style.cssText="";pic.replaceChildren(img);if(r.image_kind!=="product")pic.append(E("span","Ilustrační foto · jiný model","photo-note"));};img.onerror=()=>{pic.replaceChildren(placeholder);};img.src=u.href;
   }catch{}return pic;
  }
  function render(d){grid.replaceChildren();status.textContent=d.total+" výsledků"+(d.total>d.results.length?" · zobrazeno "+d.results.length:"");mode.textContent=(d.mode||"")+" · "+d.elapsed_ms+" ms (server)";msg.textContent=d.message||"";
