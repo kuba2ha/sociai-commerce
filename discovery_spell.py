@@ -44,7 +44,13 @@ def corrected_word(word,words,brands):
         if abs(len(candidate)-len(word))>radius:continue
         d=distance(word,candidate)
         if d<=radius:matches.append((d,0 if candidate in TERMS or candidate in brands else 1,candidate))
-    if not matches:return word
+    if not matches:
+        # A misspelled incomplete brand, e.g. scrop -> Scorpion. Only one
+        # matching brand, and only a single edit to its leading characters.
+        if len(word)>=4:
+            near=[b for b in brands if any(distance(word,b[:n])==1 for n in (len(word)-1,len(word),len(word)+1) if 3<=n<=len(b))]
+            if len(near)==1:return near[0]
+        return word
     matches.sort()
     best=matches[0]
     tied=[x[2] for x in matches if x[:2]==best[:2]]
