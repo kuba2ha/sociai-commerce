@@ -134,6 +134,9 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/discovery': return self.reply((ROOT/'web/discovery.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/discovery-snapshot': return self.reply((ROOT/'web/discovery-snapshot.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/sdk/discovery.js': return self.reply((ROOT/'web/sdk/discovery.js').read_bytes(),typ='application/javascript; charset=utf-8')
+  if p=='/api/discovery/showcase':
+   import catalog_expansion
+   return self.reply({'groups':catalog_expansion.showcase()})
   if p=='/api/discovery/featured':
    import catalog_expansion
    return self.reply({'products':catalog_expansion.featured()})
