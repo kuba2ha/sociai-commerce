@@ -1,0 +1,24 @@
+name: Discovery regression
+on:
+  push:
+    branches: [preview/discovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests (no API key)
+        run: python -m unittest discover -v
+      - name: JavaScript syntax
+        run: node --check web/sdk/discovery.js
