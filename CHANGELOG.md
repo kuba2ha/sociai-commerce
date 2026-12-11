@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Record manual feedback: 10 OK / 3 partial / 2 failed of 15 rated scenarios. Add isolated Typesense 30.2 + Ollama BGE-M3 evaluation lab and tests. No storefront integration yet; raw retrieval candidates are not verified recommendations. Disable simulated cart by default; link to actual product detail. Clear unsupported motorcycle context. New CI pending.
 - Context-only bike controls and cart visibility; import 11 sourced supplier samples via normalized CSV, one separately labelled public supplier accessory reference. No native feed connection or actual orders. Previous c5da9557 passed 95/95 tests on Windows and Linux; this revision requires CI and browser validation.
 
 - Minimal contextual assistant: original search input, vehicle/year questions, explicit synthetic fitment fixtures, demo-only size tables, in-memory simulated cart, no live orders or cloud calls. Preserve existing search API and photos. Previous f49bdc80 Windows/Linux CI passed; new tests authored.
