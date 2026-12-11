@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-11. Current stage: 0.2 audit/stabilization. Earlier preview features do not imply completed milestones.
+Updated 2026-12-11. Current development preview: 0.3.1 search performance and relevance; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -16,3 +16,5 @@ Updated 2026-12-11. Current stage: 0.2 audit/stabilization. Earlier preview feat
 Tool sequence: Git/Python first, GitHub CLI if useful; Codex for local coding and testing after baseline. Evaluate Docker and Typesense at 0.3; BGE-M3 via Ollama after checking local GPU capacity. PostgreSQL for structured multi-tenant data/fitment when architecture requires it; Playwright for browser testing (already used optionally for local visual demo). No new paid tools until a concrete blocker; API usage optional and separately billed. Benchmark before selecting paid hosting. Claude Code optional independent review. No production latency or capacity claims without measurement.
 
 Immediate next step: git status, git --version, gh --version, python --version, python -m unittest discover -v. Do not install dependencies or migrate databases until baseline is recorded.
+
+0.3.1 quality gate: reproduce owner Windows audit on smart routing, then test independent partial-name/typo/advice queries and measure real browser latency before scaling the catalogue. Prioritize relevance and predictable first results over adding features. No paid services until measured bottleneck warrants them.
