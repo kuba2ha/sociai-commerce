@@ -14,5 +14,9 @@ def products():
     return rows
 
 def search(query,model=''):
+    rows=products()
+    if model=='openai':
+        import ai_search
+        return ai_search.search(query,rows,lambda: core.search_filters(query,core.parse(ai_search.normalize(query)),'',record=False,catalog=rows))
     f=core.parse(query)
-    return core.search_filters(query,f,model,record=False,catalog=products())
+    return core.search_filters(query,f,model,record=False,catalog=rows)

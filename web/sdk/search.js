@@ -17,7 +17,7 @@ function mount(config){
  function hide(){cancel();panel.hidden=true;}
  close.addEventListener("click",hide);
  function nativeButton(){const b=el("button","Použít původní vyhledávání");b.type="button";b.onclick=()=>{hide();HTMLFormElement.prototype.submit.call(form);};return b;}
- function render(d){grid.replaceChildren();if(!Array.isArray(d.results))throw Error("Invalid search response");status.textContent=String(d.total??d.results.length)+" odpovídajících produktů";const fmt=new Intl.NumberFormat(config.locale||"cs-CZ",{style:"currency",currency:config.currency||"CZK"});
+ function render(d){grid.replaceChildren();if(!Array.isArray(d.results))throw Error("Invalid search response");status.textContent=String(d.total??d.results.length)+" odpovídajících produktů"+(d.mode?" · "+d.mode:"");const fmt=new Intl.NumberFormat(config.locale||"cs-CZ",{style:"currency",currency:config.currency||"CZK"});
  for(const r of d.results.slice(0,20)){const card=el("article");card.className="item";const title=el("strong",r.name);if(config.showImages&&r.image_url){try{const u=new URL(r.image_url);if(u.protocol==="https:"&&u.hostname==="www.motovsem.cz"){const img=el("img");img.alt=r.name;img.loading="lazy";img.referrerPolicy="no-referrer";img.style.cssText="width:100%;height:130px;object-fit:contain";img.onerror=()=>img.remove();img.src=u.href;card.append(img);}}catch{}}card.append(title);if(typeof r.price==="number"&&Number.isFinite(r.price)){const price=el("span",fmt.format(r.price));price.className="price";card.append(price);}
  const stock=el("span",r.stock==null?"Dostupnost neuvedena":r.stock>0?"Skladem celkem "+r.stock+" ks":"Není skladem");stock.className="muted";card.append(stock);if(r.homologation)card.append(el("small",r.homologation));
  try{if(r.url){const url=new URL(r.url,location.href);if(["https:","http:"].includes(url.protocol)){const a=el("a","Detail produktu");a.href=url.href;card.append(a);}}}catch{}
@@ -25,7 +25,7 @@ function mount(config){
  if(!d.results.length){grid.append(el("p","Žádná ověřená shoda. Změňte dotaz nebo zkuste původní vyhledávání."),nativeButton());}
  }
  async function run(useModel){cancel();const id=serial;const q=input.value.trim();if(q.length<2){panel.hidden=true;return;}if(q.length>1000){panel.hidden=false;status.textContent="Dotaz je příliš dlouhý.";grid.replaceChildren();return;}
- panel.hidden=false;status.textContent="Vyhledávám…";grid.replaceChildren();controller=new AbortController();const timeout=setTimeout(()=>controller?.abort(),useModel?70000:8000);
+ panel.hidden=false;status.textContent="Vyhledávám…";grid.replaceChildren();controller=new AbortController();const activeController=controller;const timeout=setTimeout(()=>activeController.abort(),useModel?70000:8000);
  try{const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q,model:useModel?(config.model||""):""}),signal:controller.signal,credentials:"same-origin"});if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();if(id===serial&&!destroyed)render(d);}
  catch(e){if(id===serial&&!destroyed){status.textContent="Inteligentní vyhledávání není dostupné.";grid.replaceChildren(nativeButton());}}
  finally{clearTimeout(timeout);}

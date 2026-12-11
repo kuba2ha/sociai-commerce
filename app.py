@@ -132,6 +132,9 @@ class Handler(BaseHTTPRequestHandler):
   p=urllib.parse.urlsplit(self.path).path
   if p=='/': return self.reply((ROOT/'web/index.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/motovsem-demo': return self.reply((ROOT/'web/motovsem-demo.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/api/motovsem/ai-status':
+   import ai_search
+   return self.reply({'configured':ai_search.configured(),'model':os.environ.get('SOCIAI_OPENAI_MODEL',ai_search.MODEL_DEFAULT)})
   if p=='/api/motovsem/catalog': return self.reply({'products':motovsem_demo.products()})
   if p=='/motovsem-sample.csv': return self.reply((ROOT/'samples/motovsem.csv').read_bytes(),typ='text/csv; charset=utf-8')
   if p=='/shop-demo': return self.reply((ROOT/'web/shop-demo.html').read_bytes(),typ='text/html; charset=utf-8')
