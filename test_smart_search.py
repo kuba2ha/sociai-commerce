@@ -60,3 +60,11 @@ class SmartSearchTests(unittest.TestCase):
         self.assertEqual(smart.broad_intent("Co si mám vzít když je mi teplo"),"heat")
         self.assertEqual(smart.broad_intent("Teplé oblečení na motorce"),"cold")
         self.assertIsNone(smart.broad_intent("Co si mám vzít když mi není zima"))
+
+    def test_hot_returns_nonwinter_base_layers(self):
+        with patch.dict("os.environ",self.flags),patch("discovery.catalogue",return_value=self.rows):
+            r=assistant.assist("Co si mám vzít když je mi teplo")
+        self.assertTrue(r["results"])
+        self.assertEqual(r["ai_intent"],"heat")
+        self.assertTrue(all(x["category"]=="base" and not x["winter"] for x in r["results"]))
+        self.assertIsNone(smart.broad_intent("Chci kombinézu do horka"))
