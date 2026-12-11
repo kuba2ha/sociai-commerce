@@ -13,7 +13,7 @@ RAIN=re.compile(r'\b(?:dest\w*|prsi|prset|nepromok\w*|vodotesn\w*|waterproof|vod
 HEAT=re.compile(r'\b(?:potim|potit|poceni|potu|propoc\w*|odvod\s+potu|hork\w*|prody[sš]\w*|odvetr\w*)\b')
 # An explicit positive term is only a catalogue evidence signal, not certification.
 DRY_EVIDENCE=re.compile(r'\b(?:nepromokav\w*|vodotesn\w*|waterproof|vodoodoln\w*|vodeodoln\w*)\b')
-HEAT_EVIDENCE=re.compile(r'\b(?:odvetr\w*|prodysn\w*|odvod\s+potu|odvadi\s+pot|ventil\w*|sito\w*|sitovin\w*)\b')
+HEAT_EVIDENCE=re.compile(r'\b(?:odvetr\w*|prodysn\w*|odvod\s+potu|odvadi\s+pot|odvod\w*\s+(?:pot\w*|vlhkost\w*)|odvadi\s+vlhkost|ventil\w*|sitov\w*|sito\w*|sitovin\w*)\b')
 NEGATIVE_EVIDENCE=re.compile(r'\b(?:neni|nejsou|bez|nikoli|nezaruc\w*)\b')
 def evidence(row,kind):
     text=d.norm(row.get('name','')+' '+row.get('description',''))
