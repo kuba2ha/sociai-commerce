@@ -101,7 +101,7 @@ def intent(q):
     size=f['size']
     s=re.sub(r'\bvelikost(?:i)?\s*(?:xxxl|xxl|2xl|3xl|xl|xs|s|m|l|\d{2})\b',' ',s)
     s=re.sub(r'\b22[., ]?0[56]\b',' ',s)
-    s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|jezdit|nosim|termo\w*)\b',' ',s)
+    s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|motorce|motocykl\w*|jezdit|nosim|termo\w*)\b',' ',s)
     words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','neco','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky','je','jak','jakou','jake','jezdim','jizdu','jizdy','kdyz','hodne','nejakou','nejake','zahrat','mrznu'}]
     return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,strict_budget=strict_budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
 

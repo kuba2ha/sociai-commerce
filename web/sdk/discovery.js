@@ -65,15 +65,15 @@ function mount(cfg){
   if(useAbove){veil.style.top="auto";veil.style.bottom=Math.max(8,vh-r.top+5)+"px";}
   else{veil.style.bottom="auto";veil.style.top=Math.max(8,Math.min(r.bottom+5,vh-available-8))+"px";}
  }
- function open(){if(opened||suppressFocus)return;opened=true;previous=document.activeElement;veil.hidden=false;q.value=input.value;position();q.focus();if(q.value.trim().length>=2)run(false);}
+ function open(){if(opened||suppressFocus)return;opened=true;previous=document.activeElement;veil.hidden=false;q.value=input.value;position();q.focus();run(false);}
  function hide(restore=false){if(!opened)return;opened=false;cancel();veil.hidden=true;input.value=q.value;ai.disabled=false;grid.classList.remove("loading");if(restore){suppressFocus=true;try{input.focus({preventScroll:true});}finally{suppressFocus=false;}}}
  function onSubmit(e){e.preventDefault();if(!opened)open();else run(false);}
  function outside(e){if(opened&&!e.composedPath().includes(host)&&!e.composedPath().includes(input.form))hide();}
  function onEscape(e){if(opened&&e.key==="Escape"){e.preventDefault();hide(true);}}
- input.addEventListener("focus",open);input.addEventListener("click",open);input.form.addEventListener("submit",onSubmit);search.addEventListener("submit",e=>{e.preventDefault();run(false)});q.oninput=()=>{cancel();timer=setTimeout(()=>run(false),180)};ai.onclick=()=>run(true);close.onclick=()=>hide(true);
+ input.addEventListener("focus",open);input.addEventListener("click",open);input.addEventListener("input",open);input.form.addEventListener("submit",onSubmit);search.addEventListener("submit",e=>{e.preventDefault();run(false)});q.oninput=()=>{cancel();timer=setTimeout(()=>run(false),180)};ai.onclick=()=>run(true);close.onclick=()=>hide(true);
  document.addEventListener("pointerdown",outside);document.addEventListener("keydown",onEscape);window.addEventListener("resize",position);window.addEventListener("scroll",position,{passive:true});
  for(const c of [category,budget,stock,real,bike,sort])c.onchange=()=>run(false);reset.onclick=()=>{resetFilters();run(false)};
- return {search:()=>{if(!opened)open();else{q.value=input.value;run(false);}},destroy(){hide();input.removeEventListener("focus",open);input.removeEventListener("click",open);input.form.removeEventListener("submit",onSubmit);document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",onEscape);window.removeEventListener("resize",position);window.removeEventListener("scroll",position);host.remove();}};
+ return {search:()=>{if(!opened)open();else{q.value=input.value;run(false);}},destroy(){hide();input.removeEventListener("focus",open);input.removeEventListener("click",open);input.removeEventListener("input",open);input.form.removeEventListener("submit",onSubmit);document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",onEscape);window.removeEventListener("resize",position);window.removeEventListener("scroll",position);host.remove();}};
 }
 window.SociaiDiscovery={mount};
 })();

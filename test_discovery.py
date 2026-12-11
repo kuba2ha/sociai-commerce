@@ -68,7 +68,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(r['corrections'])
         self.assertTrue(all(x['category'] in d.HELMETS and x['price']<=2000 for x in r['results']))
     def test_typo_brand(self):
-        for q,b in [('scropion','Scorpion'),('shrk','Shark'),('schuberth','Schuberth')]:
+        for q,b in [('scropion','Scorpion'),('shrk','Shark'),('schubreth','Schuberth')]:
             r=self.search(q)
             self.assertGreater(r['total'],0,q)
             self.assertTrue(all(x['brand']==b for x in r['results']),q)
