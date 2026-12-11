@@ -116,8 +116,12 @@ def search(query,baseline):
     try:
         selected=rank(name,p["text"],allowed,key)
     except Exception:
-        return dict(baseline,engine="rules_fallback")
-    if not selected:return dict(baseline,engine="rules_fallback")
+        selected=[]
+    engine="guarded_preview"
+    if not selected:
+        if not semantic:return dict(baseline,engine="rules_fallback")
+        selected=sorted(allowed,key=lambda r:r['source_kind']!='public_demo')[:24]
+        engine="guarded_local_fallback"
     source={r["sku"]:r for r in public_rows()}
     prior={r["sku"]:r for r in baseline["results"]}
     results=[]
@@ -137,6 +141,6 @@ def search(query,baseline):
         advice="" if semantic else baseline.get("advice",""),
         message="Lokální prezentační katalog; údaje o vhodnosti a skladovosti nejsou ověřené." if semantic else baseline["message"],
         filters=baseline["filters"]|{"categories":sorted(p["categories"]),"winter":p["winter"]},
-        engine="guarded_preview",elapsed_ms=baseline.get("elapsed_ms",0)+round((time.perf_counter()-start)*1000))
+        engine=engine,elapsed_ms=baseline.get("elapsed_ms",0)+round((time.perf_counter()-start)*1000))
 
 if __name__=="__main__":build()
