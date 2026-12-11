@@ -166,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=20_000_000: raise ValueError('Maximální velikost 20 MB.')
    d=json.loads(self.rfile.read(n)); p=self.path
+   if p=='/api/discovery/assist':
+    import discovery_assistant
+    return self.reply(discovery_assistant.assist(d.get('query',''),d.get('context')))
    if p=='/api/discovery/search':
     import discovery
     return self.reply(discovery.search(d.get('query',''),str(d.get('category','')),d.get('budget'),d.get('stock') is True,str(d.get('vehicle','')),d.get('use_ai') is True,str(d.get('sort','relevance')),real_only=d.get('real_only') is True))
