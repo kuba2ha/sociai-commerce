@@ -122,6 +122,12 @@ def search(query,baseline):
         if not semantic:return dict(baseline,engine="rules_fallback")
         selected=sorted(allowed,key=lambda r:r['source_kind']!='public_demo')[:24]
         engine="guarded_local_fallback"
+    if semantic:
+        seen={r["id"] for r in selected}
+        # For this mixed-source local demo, include public evidence candidates even
+        # if synthetic near-duplicates filled the retrieved window.
+        selected=list(selected)+[r for r in allowed if r["source_kind"]=="public_demo" and r["id"] not in seen]
+        selected.sort(key=lambda r:r["source_kind"]!="public_demo")
     source={r["sku"]:r for r in public_rows()}
     prior={r["sku"]:r for r in baseline["results"]}
     results=[]
