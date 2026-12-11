@@ -62,7 +62,7 @@ def score(case,response):
 def percentile95(values):
     return sorted(values)[math.ceil(len(values)*.95)-1] if values else None
 
-def measure(case,mode):
+def measure(case,mode,*,second_pass=True,scorer=score):
     q=case[1]
     calls=[]
     original=lab.request
@@ -87,12 +87,13 @@ def measure(case,mode):
         first_ms=(time.perf_counter()-start)*1000
         result=first
         second_ms=0
-        if mode in ("llm","smart") and first.get("ai_available") and len(q)>=3 and not first.get("demo_fitment") and not first.get("sizing") and not first.get("context",{}).get("pending"):
+        if second_pass and mode in ("llm","smart") and first.get("ai_available") and len(q)>=3 and not first.get("demo_fitment") and not first.get("sizing") and not first.get("context",{}).get("pending"):
             start=time.perf_counter()
             result=assistant.assist(q,use_ai=True)
             second_ms=(time.perf_counter()-start)*1000
     return {"first_ms":first_ms,"second_ms":second_ms,"total_ms":first_ms+second_ms,
-            "first_ok":score(case,first),"ok":score(case,result),
+            "first_ok":scorer(case,first),"ok":scorer(case,result),
+            "needs_ai":bool(first.get("ai_available")),"count":len(result.get("results",[])),
             "calls":calls,"engine":result.get("engine","rules"),"ai":result.get("ai_status",""),
             "top":[r["name"] for r in result["results"][:3]],
             "options":result.get("options",[])[:3] if not result["results"] else []}
