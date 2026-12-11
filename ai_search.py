@@ -95,11 +95,16 @@ def search(q,rows,fallback):
     def answer(results,mode,message):
         return {"results":results,"total":len(results),"filters":f,"mode":mode,"message":message}
     if not candidates:return answer([],"Ověření katalogu","Žádná ověřená shoda pro rozpoznané povinné podmínky.")
+    def safe_fallback(mode):
+        d=fallback()
+        lookup={r["sku"]:r for r in candidates}
+        found=[lookup[r["sku"]] for r in d["results"] if r["sku"] in lookup]
+        return answer(found,mode,"Použito lokální hledání; rozpoznané povinné filtry zůstávají aktivní.")
     if not configured():
-        d=fallback();d["mode"]="Pravidla – OpenAI klíč není nastaven";return d
+        return safe_fallback("Pravidla – OpenAI klíč není nastaven")
     try:
         ids=select_remote(q,candidates)
         lookup={r["sku"]:r for r in candidates}
-        return answer([lookup[i] for i in ids if i in lookup],"OpenAI + ověření katalogu","Výběr podle významu dotazu; cena, sklad a parametry pocházejí z katalogu.")
+        return answer([lookup[i] for i in dict.fromkeys(ids) if i in lookup],"OpenAI + ověření katalogu","Výběr podle významu dotazu; cena, sklad a parametry pocházejí z katalogu.")
     except Exception:
-        d=fallback();d["mode"]="Pravidla – OpenAI nedostupné";return d
+        return safe_fallback("Pravidla – OpenAI nedostupné")

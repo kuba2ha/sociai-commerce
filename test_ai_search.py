@@ -29,3 +29,7 @@ class SemanticPilot(unittest.TestCase):
     def test_remote_failure(self):
         with patch.object(ai,'configured',return_value=True),patch.object(ai,'select_remote',side_effect=TimeoutError):
             self.assertIn('nedostupné',demo.search('helma do 5000 Kč','openai')['mode'])
+    def test_fallback_cannot_bypass_hard_budget(self):
+        with patch.object(ai,'configured',return_value=False):
+            d=ai.search('helma do 5000 Kč',self.rows,lambda:{'results':self.rows})
+        self.assertEqual({r['sku'] for r in d['results']},{'MV-1169099','MV-1256711'})
