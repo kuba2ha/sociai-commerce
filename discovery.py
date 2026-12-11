@@ -6,6 +6,7 @@ import commerce2
 import discovery_photos
 import discovery_spell
 import supplier_catalog
+import catalog_expansion
 
 ROOT=Path(__file__).resolve().parent
 XLSX=ROOT/'data/demo-source/vyklopacky.xlsx'
@@ -35,7 +36,7 @@ def synthetic():
     for b in ['Sena','Cardo','Interphone']:
         for j in range(3):
             rows.append(product(f'DEMO-I-{b}-{j}',f'{b} · Komunikátor {j+1} (DEMO)',b,'intercom',1990+1000*j,j+1,'Syntetická ukázka interkomu, bez skutečných technických parametrů.'))
-    return rows
+    return rows+catalog_expansion.synthetic()
 
 def public_sample():
     rows=[]
@@ -52,7 +53,7 @@ def public_sample():
     rows.append(product("MV-376533","Alpinestars RIDE TECH WINTER dlouhý rukáv","Alpinestars","base",2459,None,"Zimní funkční triko s dlouhými rukávy.","public_demo",url="https://www.motovsem.cz/termopradlo-s-dlouhym-rukavem-ride-tech-winter-alpinestars-sede-cerne-p376533/?cid=490",winter=True,glasses=False,homologation="",sizes=""))
     rows.append(product("MV-1197190","Rebelhorn Summit Winter WP Black","Rebelhorn","gloves",2299,None,"Dlouhé cestovní moto rukavice určené pro zimní podmínky.","public_demo",url="https://www.motovsem.cz/textilno-kozene-rukavice-rebelhorn-summit-winter-wp-black-p1197190/?cid=442",winter=True,glasses=False,homologation="",sizes=""))
     rows.append(product("MV-1180972","RST Pro Series Adventure-X CE BLU2","RST","jacket",8990,None,"Cestovní moto bunda s vyjímatelnou tepelnou vložkou kombinovanou s voděodolnou membránou dle popisu.","public_demo",url="https://www.motovsem.cz/bunda-na-motorku-rst-102409-pro-series-adventure-x-ce-blu2-p1180972/",winter=True,glasses=False,homologation="",sizes=""))
-    return rows
+    return rows+catalog_expansion.public()
 
 def owner_rows(path=XLSX):
     if not path.is_file():return []
