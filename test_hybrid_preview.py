@@ -71,3 +71,17 @@ class PreviewTests(unittest.TestCase):
         with patch.dict("os.environ",{"SOCIAI_HYBRID_PREVIEW":"1","SOCIAI_TYPESENSE_KEY":"test"}),patch("hybrid_preview.rank",side_effect=lambda n,q,a,k:[r for r in a if r["source_kind"]=="synthetic_demo"][:5]):
             r=p.search(q,b)
         self.assertEqual(r["results"][0]["source_kind"],"public_demo")
+
+    def test_owner_reported_sweat_phrase(self):
+        q="Pod kombinézou jsem úplně propocený";b=self.baseline(q)
+        with patch.dict("os.environ",{"SOCIAI_HYBRID_PREVIEW":"1","SOCIAI_TYPESENSE_KEY":"test"}),patch("hybrid_preview.rank",side_effect=lambda n,q,a,k:[r for r in a if r["source_kind"]=="synthetic_demo"][:5]):
+            r=p.search(q,b)
+        self.assertTrue(r["results"])
+        self.assertEqual(r["results"][0]["source_kind"],"public_demo")
+        self.assertTrue(any(x["brand"]=="SIXS" for x in r["results"]))
+        self.assertTrue(all(x["category"]=="base" and policy.evidence(x,"heat") for x in r["results"]))
+    def test_owner_phrase_without_vector_services(self):
+        q="Pod kombinézou jsem úplně propocený";b=self.baseline(q)
+        with patch.dict("os.environ",{"SOCIAI_HYBRID_PREVIEW":"1","SOCIAI_TYPESENSE_KEY":"test"}),patch("hybrid_preview.rank",side_effect=OSError):
+            r=p.search(q,b)
+        self.assertTrue(any(x["brand"]=="SIXS" for x in r["results"]))
