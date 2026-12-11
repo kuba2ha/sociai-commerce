@@ -121,3 +121,14 @@ class DiscoveryTests(unittest.TestCase):
         for q in ['ls2 ff903','scorpion exo931','sixs ts3l']:
             with self.subTest(q=q):
                 self.assertFalse(self.search(q)['results'])
+
+    def test_partial_model_explicit_suggestion(self):
+        for q in ['ls2 ff90','ls2 fx902']:
+            r=self.search(q)
+            self.assertFalse(r['results'])
+            self.assertIn('ls2 ff902',r['suggestions'])
+        r=self.search('ls2 ff903')
+        self.assertFalse(r['results'])
+        self.assertFalse(r['suggestions'])
+    def test_model_completion_preserves_budget(self):
+        self.assertFalse(self.search('ls2 ff90 do 1000')['suggestions'])
