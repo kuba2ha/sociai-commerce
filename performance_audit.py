@@ -3,7 +3,7 @@
 No browser timing, private data, cloud calls, index writes or model mocks.
 Run with the existing Typesense key and already-built preview index.
 """
-import math, os, statistics, time
+import math, os, statistics, time, sys
 from unittest.mock import patch
 import discovery as d
 import discovery_assistant as assistant
@@ -34,7 +34,7 @@ CASES=[
  ("beginner","Jakou výbavu mám pořídit na první jízdy?",None),
  ("glasses","Nosím dioptrické brýle, jakou helmu mám hledat?",None),
 ]
-MODES=("rules","hybrid","llm")
+MODES=("rules","hybrid","llm","smart")
 
 def score(case,response):
     kind,q,target=case
@@ -80,14 +80,14 @@ def measure(case,mode):
         finally:
             event["ms"]=round((time.perf_counter()-start)*1000,1)
             calls.append(event)
-    flags={"SOCIAI_HYBRID_PREVIEW":"0" if mode=="rules" else "1","SOCIAI_AI_ADVISOR":"1" if mode=="llm" else "0"}
+    flags={"SOCIAI_HYBRID_PREVIEW":"0" if mode=="rules" else "1","SOCIAI_AI_ADVISOR":"1" if mode in ("llm","smart") else "0","SOCIAI_SMART_ROUTING":"1" if mode=="smart" else "0"}
     with patch.dict(os.environ,flags),patch("hybrid_lab.request",side_effect=observed):
         start=time.perf_counter()
         first=assistant.assist(q)
         first_ms=(time.perf_counter()-start)*1000
         result=first
         second_ms=0
-        if mode=="llm" and first.get("ai_available") and len(q)>=3 and not first.get("demo_fitment") and not first.get("sizing") and not first.get("context",{}).get("pending"):
+        if mode in ("llm","smart") and first.get("ai_available") and len(q)>=3 and not first.get("demo_fitment") and not first.get("sizing") and not first.get("context",{}).get("pending"):
             start=time.perf_counter()
             result=assistant.assist(q,use_ai=True)
             second_ms=(time.perf_counter()-start)*1000
@@ -112,13 +112,15 @@ def preflight():
     print("Ready:",len(rows),"indexed records;",lab.MODEL,"+",advisor.MODEL,flush=True)
 
 def main():
+    modes=tuple(sys.argv[1:]) or MODES
+    if any(m not in MODES for m in modes):raise SystemExit("Modes: rules hybrid llm smart")
     preflight()
     rows=tuple(advisor.public_rows())
     # Freeze public/synthetic input only. Actual request-handler and service code
     # run unmodified; no private data is loaded. Preflight isn't a timed query.
     summary={}
     with patch("discovery.catalogue",return_value=rows):
-        for mode in MODES:
+        for mode in modes:
             print("\nMODE:",mode,flush=True)
             records=[]
             for case in CASES:
