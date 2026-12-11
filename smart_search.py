@@ -31,6 +31,7 @@ def broad_intent(query):
     # Do not broaden numeric constraints, exclusions or multi-intent queries.
     if re.search(r"\d",s):return None
     if re.search(r"\b(?:ne|neni|nejsem|nejsou|bez|nechci|jen|pouze|nikoli|krome|nesmi|musi|nutne|skladem)\b",s):return None
+    if re.search(r"\bkombinez\w*\b",s) and not re.search(r"\b(?:v|ve|pod)\s+kombinez\w*\b",s):return None
     hits=signals(s)
     if len(hits)!=1:return None
     # Remove recognized intent expressions before checking all residual tokens.
@@ -50,7 +51,10 @@ def resolve(query,baseline,use_ai=False):
     if intent:
         source=advisor.public_rows()
         if intent=="heat":source=[r for r in source if not r["winter"]]
-        proposed=advisor.route(query,intent,source)
+        # Remove the recognized overheating phrase before the old winter parser
+        # sees words such as "teplo"; retain explicit category terms.
+        route_query=re.sub(PATTERNS["heat"]," ",d.norm(query)) if intent=="heat" else query
+        proposed=advisor.route(route_query,intent,source)
         if proposed is not None:
             rows,advice=proposed
             # Warm base layers can have breathable fabrics too, but are not
@@ -63,7 +67,7 @@ def resolve(query,baseline,use_ai=False):
     # Strong lexical matches are sufficient. Keep their ordering and constraints.
     # BGE remains available for explicitly recognized semantic evidence requests.
     result=baseline
-    if hybrid.enabled() and not baseline["filters"].get("negative") and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
+    if hybrid.enabled() and not re.search(r"\b(?:ne|neni|nejsem|nejsou|bez|nechci|nikoli|krome)\b",d.norm(query)) and not baseline["filters"].get("negative") and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
         result=hybrid.search(query,baseline)
     # Ask Qwen only for unresolved requests without a clear intent, exact digits,
     # known completions or already usable results. The existing model adapter
