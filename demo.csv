@@ -1,0 +1,13 @@
+sku,name,category,brand,price,stock,homologation,sizes,description,url
+DEMO-01,Demo Modular Touring,vyklopna helma,Demo Moto,6490,5,ECE 22.06,"S,M,L,XL",černá cestovní výklopná helma,
+DEMO-02,Demo Modular Classic,vyklopna helma,Demo Moto,3990,7,ECE 22.05,"M,L",bílá výklopná helma,
+DEMO-03,Demo Modular Pro,vyklopna helma,Demo Moto,8990,3,ECE 22.06,"M,L,XL",černá cestovní helma,
+DEMO-04,Demo Integral Sport,integralni helma,Demo Moto,5490,8,ECE 22.06,"XS,S,M,L",červená sportovní integrální helma,
+DEMO-05,Demo Modular Urban,vyklopna helma,Demo Gear,7490,0,ECE 22.06,"M,L",šedá městská helma,
+DEMO-06,Demo Modular Unknown,vyklopna helma,Demo Gear,2990,4,,"S,M,L",homologace neuvedena,
+DEMO-07,Demo Jet City,otevrena helma,Demo Gear,2190,6,ECE 22.06,"S,M,L",otevřená městská helma,
+DEMO-08,Demo Textile Touring,bunda,Demo Gear,4490,12,,"M,L,XL",textilní cestovní bunda černá,
+DEMO-09,Demo Leather Sport,bunda,Demo Moto,7990,4,,"L,XL",kožená sportovní bunda,
+DEMO-10,Demo Summer Gloves,rukavice,Demo Gear,990,10,,"S,M,L",letní černé rukavice,
+DEMO-11,Demo Touring Boots,boty,Demo Gear,3290,5,,"42,43,44",cestovní černé boty,
+DEMO-12,Demo Touring Pants,kalhoty,Demo Gear,3990,3,,"M,L,XL",textilní cestovní kalhoty,
