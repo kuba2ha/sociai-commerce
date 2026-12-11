@@ -11,8 +11,8 @@ class AssistantTests(unittest.TestCase):
         r=a.assist('MT-07')
         x=a.assist('2020',r['context'])
         self.assertEqual(x['context']['year'],2020)
-        self.assertEqual(len(x['results']),6)
-        self.assertTrue(all(y['fitment_kind']=='synthetic_demo' and not y['cart_allowed'] for y in x['results']))
+        self.assertEqual(len(x['results']),7)
+        self.assertTrue(all(y['fitment_kind'] in ('synthetic_demo','supplier_reference') and not y['cart_allowed'] for y in x['results']))
     def test_bike_context(self):
         r=a.assist('příslušenství na mt07 rok 2020')
         x=a.assist('brzdové destičky',r['context'])
@@ -30,11 +30,11 @@ class AssistantTests(unittest.TestCase):
         r=a.assist('MT07 2020')
         self.assertFalse(a.assist('brzdové destičky Kawasaki Z900',r['context'])['results'])
     def test_wrong_year(self):
-        self.assertFalse(a.assist('MT07 2018')['results'])
+        self.assertEqual([y['fitment_kind'] for y in a.assist('MT07 2018')['results']],['supplier_reference'])
     def test_year_change(self):
         x=a.assist('MT07 2021',a.assist('MT07 2020')['context'])
         self.assertEqual(x['context']['year'],2021)
-        self.assertEqual(len(x['results']),2)
+        self.assertEqual(len(x['results']),3)
     def test_budget(self):
         x=a.assist('brzdové destičky MT07 2020 do 800 Kč')
         self.assertEqual(len(x['results']),1)
@@ -85,3 +85,10 @@ class AssistantTests(unittest.TestCase):
     def test_unlabelled_height_weight(self):
         r=a.assist('bunda 190 cm 100 kg')
         self.assertIn('obvod hrudníku',r['question'])
+
+    def test_supplier_fitment_not_cart(self):
+        x=a.assist('MT07 2020')
+        rows=[r for r in x['results'] if r['fitment_kind']=='supplier_reference']
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['sku'],'SUP-motopoint-140.7108N')
+        self.assertFalse(rows[0]['cart_allowed'])
