@@ -88,9 +88,11 @@ def ollama_rank(q,rows,model):
 def search(q,model=''):
  return search_filters(q,parse(q),model)
 
-def search_filters(q,f,model='',record=True):
+def search_filters(q,f,model='',record=True,catalog=None):
  out=[]
- with conn() as c: rows=[dict(r) for r in c.execute('SELECT * FROM products')]
+ if catalog is None:
+  with conn() as c: rows=[dict(r) for r in c.execute('SELECT * FROM products')]
+ else: rows=catalog
  for r in rows:
   cat=norm(r['category']); sizes=[x.upper() for x in re.split(r'[,; /]+',r['sizes'] or '')]
   if f['categories'] and not any(norm(k)==cat for k in f['categories']): continue
@@ -129,6 +131,9 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed(): return self.reply({'error':'Pouze localhost.'},403)
   p=urllib.parse.urlsplit(self.path).path
   if p=='/': return self.reply((ROOT/'web/index.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/motovsem-demo': return self.reply((ROOT/'web/motovsem-demo.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/api/motovsem/catalog': return self.reply({'products':motovsem_demo.products()})
+  if p=='/motovsem-sample.csv': return self.reply((ROOT/'samples/motovsem.csv').read_bytes(),typ='text/csv; charset=utf-8')
   if p=='/shop-demo': return self.reply((ROOT/'web/shop-demo.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/sdk/search.js': return self.reply((ROOT/'web/sdk/search.js').read_bytes(),typ='application/javascript; charset=utf-8')
   if p=='/api/lab': return self.reply({'tests':commerce2.lab()})
@@ -145,6 +150,10 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=20_000_000: raise ValueError('Maximální velikost 20 MB.')
    d=json.loads(self.rfile.read(n)); p=self.path
+   if p=='/api/motovsem/search':
+    q=str(d.get('query','')).strip()
+    if not q or len(q)>1000: raise ValueError('Dotaz musí mít 1–1000 znaků.')
+    return self.reply(motovsem_demo.search(q,str(d.get('model',''))[:100]))
    if p=='/api/search':
     q=str(d.get('query','')).strip()
     if not q or len(q)>1000: raise ValueError('Dotaz musí mít 1–1000 znaků.')
@@ -168,6 +177,7 @@ if __name__=='__main__':
  import sys
  sys.modules['app']=sys.modules[__name__]
 import commerce2
+import motovsem_demo
 
 if __name__=='__main__':
  init(); url='http://127.0.0.1:8765'; server=ThreadingHTTPServer(('127.0.0.1',8765),Handler); print('SOCIAI Commerce Local: '+url,flush=True)
