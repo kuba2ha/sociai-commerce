@@ -195,4 +195,4 @@ def assist(query,state=None,clear_vehicle=False):
     options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
-    return response(state,items,message=result.get('advice') or result['message'],options=options,engine=result.get('engine','rules'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+    return response(state,items,message=result.get('advice') or result['message'],question='Myslíte některý z těchto názvů?' if not items and options else '',options=options,engine=result.get('engine','rules'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
