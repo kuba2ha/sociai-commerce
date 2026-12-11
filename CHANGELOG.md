@@ -1,0 +1,16 @@
+# Changelog
+
+## Unreleased — v0.2 audit
+- Establish repository-level agent instructions, milestone roadmap and recorded verification gates.
+- No application behavior changes in this documentation commit.
+
+## Existing preview history (not release-certified)
+- 3d234806: local SQLite FTS5 catalogue, seasonal query rules and synthetic fitment fixtures; baseline tests not yet verified.
+- 7b06bc51: shorthand budget parsing, visible AI mode and local homepage screenshot mode; full regression/browser tests not verified.
+- ac6b8ad1: preserve recognized hard filters on cloud fallback.
+- 6508e887: optional OpenAI semantic selection for small isolated MotoVšem sample; live API not verified.
+- 0f7fc281: isolated MotoVšem demo sample.
+- e8d32d07: same-origin storefront SDK and local shop demo.
+- 702a27de: local prototype files and update launcher.
+
+Known gaps: no proven hybrid/vector engine, real 170k-item load test, complete authoritative fitment data, automated feed sync, production tenant isolation or verified production SDK. Local screenshot is not an interactive HTML clone. Do not treat synthetic fixtures as real compatibility. Record test evidence before release.

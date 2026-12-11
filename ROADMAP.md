@@ -1,0 +1,18 @@
+# SOCIAI Commerce roadmap
+
+Updated 2026-12-11. Current stage: 0.2 audit/stabilization. Earlier preview features do not imply completed milestones.
+
+| Stage | Scope | Exit criteria |
+|---|---|---|
+| 0.2 | Local prototype and audit | Clean checkout, all baseline tests pass, actual local browser smoke tests, secret handling verified, known issues recorded |
+| 0.3 | Hybrid AI search | Compare Typesense lexical and vector search, evaluate Ollama/BGE-M3 Czech relevance and GPU memory, import representative authorized data, benchmark 170k records; retain verified filters |
+| 0.4 | AI Product Advisor | Use-case queries, verified attributes, strict fitment and vehicle disambiguation, no unsupported product claims |
+| 0.5 | Smart Catalog | Authorized XML/API/CSV feeds, variants, stock and price synchronization, provenance, retry and rollback |
+| 0.6 | Universal Widget | Accessible responsive SDK, isolated read-only public API, domain/config controls, platform adapters, fallback |
+| 0.7 | Search Analytics | Privacy-aware event pipeline, dashboards, relevance evaluation, conversion measurement |
+| 0.9 | MotoVšem pilot | Representative actual catalogue and compatibility sources, load test, security review, owner permission, limited rollout and rollback |
+| 1.0 | Commercial SaaS | Tenant isolation, authentication, quotas, billing, monitoring, backups and recovery, documented deployment |
+
+Tool sequence: Git/Python first, GitHub CLI if useful; Codex for local coding and testing after baseline. Evaluate Docker and Typesense at 0.3; BGE-M3 via Ollama after checking local GPU capacity. PostgreSQL for structured multi-tenant data/fitment when architecture requires it; Playwright for browser testing (already used optionally for local visual demo). No new paid tools until a concrete blocker; API usage optional and separately billed. Benchmark before selecting paid hosting. Claude Code optional independent review. No production latency or capacity claims without measurement.
+
+Immediate next step: git status, git --version, gh --version, python --version, python -m unittest discover -v. Do not install dependencies or migrate databases until baseline is recorded.
