@@ -152,6 +152,38 @@ def matches_brand(row,brands):
     b=norm(row['brand'])
     return any(b==x or b.startswith(x+' ') for x in brands)
 
+def model_suggestions(query,items):
+    """Offer explicit completions; never return a guessed model as an exact hit."""
+    q=norm(query)
+    codes={t for r in items for t in text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])[0] if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t)}
+    # Accept both joined and separated letter/digit spellings.
+    q=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if any(t.startswith(m[1]+m[2]) for t in codes) else m[0],q)
+    unknown=[m for m in re.finditer(r'\b[a-z]{2,12}\d+[a-z0-9]*\b',q) if m[0] not in codes]
+    if len(unknown)!=1:return []
+    m=unknown[0];token=m[0]
+    # Require identical digit runs for a letter-only typo; a prefix can only
+    # append missing characters, never change the already typed characters.
+    digit_runs=re.findall(r'\d+',token)
+    matches=[t for t in codes if t.startswith(token) or (re.findall(r'\d+',t)==digit_runs and discovery_spell.distance(t,token)==1)]
+    found=[]
+    for code in sorted(matches,key=lambda t:(not t.startswith(token),len(t),t)):
+        proposed=q[:m.start()]+code+q[m.end():]
+        # Check the completed query against existing filters and catalogue,
+        # without asking the search function recursively for more suggestions.
+        f=intent(proposed)
+        brands=brand_constraints(f['words'],items)
+        words=[w for w in f['words'] if w not in brands]
+        if any((not brands or matches_brand(r,brands)) and score(r,words) is not None
+            and (not f['categories'] or r['category'] in f['categories'])
+            and (f['max_price'] is None or r['price'] is not None and r['price']<=f['max_price'] and (not f['strict_budget'] or r['price']<f['max_price']))
+            and (not f['winter'] or r['winter']) and (not f['glasses'] or r['glasses'])
+            and (not f['homologation'] or f['homologation'] in r['homologation'])
+            and (not f['size'] or f['size'] in r['sizes'].split(','))
+            and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in items):
+            found.append(proposed)
+        if len(found)==3:break
+    return found
+
 def local_advice(f,items):
     if not items:return ''
     if f['winter'] and not (set(f['categories']) & HELMETS):
@@ -239,4 +271,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
         out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':', '.join(reason) or 'shoda názvu, kategorie nebo parametrů'})
-    return answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)
+    result=answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)
+    if not out and not category and budget is None and not stock and not real_only and not vehicle:
+        result['suggestions']=model_suggestions(corrected,items)
+    return result
