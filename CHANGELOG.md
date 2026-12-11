@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Owner rerun: 180 tests; 59/60 name hit@5, 5/5 checks, first-pass advice 1/15, p95 46.4 ms. BGE-M3 intent 14/15 advice and 4/10 other, p95 156.3 ms. Add isolated guarded semantic diagnostic with provisional thresholds and 30 new cases; no storefront changes. Guarded quality and latency pending.
 - Fresh owner audit: name hit@5 52/60, first-pass advice 1/15, checks 5/5, p95 49.1 ms. Protect exact short brands and add constrained contextual fuzzy recovery for empty title results; preserve original constraints and numeric tokens. Add isolated BGE-M3 intent diagnostic; no storefront semantic classifier integration or index change. New benchmark pending.
 - Fix diagnostic generator after owner Windows run: 172/174 tests passed; two generator errors (Apex MT300 prefix). Permit three-letter prefixes of four-letter words. Audit did not reach search measurement; no ranking, catalogue or index changes.
 - Measured smart Windows audit: 170 tests passed; all 19 repeated cases pass, median 21.9 ms and p95 60.2 ms, no LLM calls. Add frozen 80-query fresh relevance audit with deterministic name mutations and separately authored advice; no ranking changes. Fresh score and real browser latency pending.
