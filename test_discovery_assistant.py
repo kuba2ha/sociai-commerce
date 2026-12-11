@@ -92,3 +92,9 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]['sku'],'SUP-motopoint-140.7108N')
         self.assertFalse(rows[0]['cart_allowed'])
+
+    def test_unsupported_model_clears_previous_vehicle(self):
+        x=a.assist('Kawasaki Z900 2023',a.assist('MT07 2020')['context'])
+        self.assertFalse(x['results'])
+        self.assertFalse(x['vehicle_label'])
+        self.assertEqual(x['context']['model'],'')
