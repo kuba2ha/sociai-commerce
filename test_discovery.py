@@ -5,8 +5,8 @@ class DiscoveryTests(unittest.TestCase):
     def setUp(self):self.rows=d.public_sample()+d.synthetic()
     def search(self,q,**kw):return d.search(q,rows=self.rows,**kw)
     def test_sample(self):
-        self.assertEqual(len(self.rows),270)
-        self.assertEqual(len({r['sku'] for r in self.rows}),270)
+        self.assertEqual(len(self.rows),278)
+        self.assertEqual(len({r['sku'] for r in self.rows}),278)
     def test_budget(self):
         x=self.search('helma do 2')
         self.assertGreater(x['total'],0)
@@ -39,3 +39,9 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(all(r['price']<=1800 for r in self.search('helma do 2',budget=1800)['results']))
     def test_synthetic_labels(self):
         self.assertTrue(all(r['price_kind']=='demo' and 'DEMO' in r['name'] for r in d.synthetic()))
+
+    def test_public_winter(self):
+        x=self.search('zimní bunda do 5000 Kč')
+        self.assertIn('MV-1280563',{r['sku'] for r in x['results']})
+    def test_public_brand(self):
+        self.assertIn('MV-392978',{r['sku'] for r in self.search('Scorpion')['results']})
