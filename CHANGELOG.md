@@ -1,5 +1,10 @@
 # Changelog
 
+## Discovery presentation preview (branch preview/discovery)
+- Owner reported Windows baseline test suite OK after SQLite cleanup; browser logs confirm local HTTP 200, not live OpenAI success.
+- Add isolated Discovery overlay and demo catalogue with local XLSX import; synthetic products labelled, private data excluded from cloud payload. No production fitment or vector index.
+- New tests authored; execution on Windows pending.
+
 ## Unreleased — v0.2 audit
 - Fix read-only SQLite connection lifetime: explicitly close after searches, including early returns. Windows test log at 42184e3: 39/48 passed, 9 cleanup errors (WinError 32); Windows rerun required.
 - Establish repository-level agent instructions, milestone roadmap and recorded verification gates.

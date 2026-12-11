@@ -1,0 +1,41 @@
+import unittest
+from unittest.mock import patch
+import discovery as d
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):self.rows=d.public_sample()+d.synthetic()
+    def search(self,q,**kw):return d.search(q,rows=self.rows,**kw)
+    def test_sample(self):
+        self.assertEqual(len(self.rows),270)
+        self.assertEqual(len({r['sku'] for r in self.rows}),270)
+    def test_budget(self):
+        x=self.search('helma do 2')
+        self.assertGreater(x['total'],0)
+        self.assertTrue(all(r['price']<=2000 and r['category'] in d.HELMETS for r in x['results']))
+    def test_explicit_czk(self):self.assertEqual(self.search('helma do 2 Kč')['total'],0)
+    def test_cold(self):
+        x=self.search('teplé oblečení na motorku')
+        self.assertGreaterEqual(len({r['category'] for r in x['results']}),3)
+        self.assertTrue(all(r['winter'] for r in x['results']))
+    def test_jacket(self):
+        x=self.search('zimní bunda do 5000 Kč')
+        self.assertGreater(x['total'],0)
+        self.assertTrue(all(r['category']=='jacket' and r['winter'] and r['price']<=5000 for r in x['results']))
+    def test_brand(self):
+        x=self.search('Scorpion')
+        self.assertGreater(x['total'],0)
+        self.assertTrue(all(r['brand']=='Scorpion' for r in x['results']))
+    def test_glasses(self):
+        x=self.search('Výklopná helma pro brýle')
+        self.assertGreater(x['total'],0)
+        self.assertTrue(all(r['category']=='modular' and r['glasses'] for r in x['results']))
+    def test_fitment(self):self.assertEqual(self.search('brzdové destičky MT-07',vehicle='demo-mt07')['total'],0)
+    def test_weight(self):self.assertEqual(self.search('helma do 1500 gramů')['total'],0)
+    def test_private_cloud(self):
+        rows=[d.product('owner','test','X','modular',kind='owner_upload'),d.product('public','test','X','modular',3000,kind='public_demo')]
+        with patch('ai_search.configured',return_value=True),patch('ai_search.select_remote',return_value=['public']) as call:
+            d.search('helma',rows=rows,use_ai=True)
+        self.assertEqual([r['sku'] for r in call.call_args.args[1]],['public'])
+    def test_filter_budget(self):
+        self.assertTrue(all(r['price']<=1800 for r in self.search('helma do 2',budget=1800)['results']))
+    def test_synthetic_labels(self):
+        self.assertTrue(all(r['price_kind']=='demo' and 'DEMO' in r['name'] for r in d.synthetic()))

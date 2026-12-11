@@ -1,0 +1,166 @@
+"""Local Discovery presentation catalogue. Never use as real inventory."""
+import csv, re, functools, difflib, time
+from pathlib import Path
+import app as core
+import commerce2
+
+ROOT=Path(__file__).resolve().parent
+XLSX=ROOT/'data/demo-source/vyklopacky.xlsx'
+LABELS={'helmet':'Helmy','modular':'Výklopné helmy','integral':'Integrální helmy','open':'Otevřené helmy','jacket':'Bundy','base':'Termoprádlo','gloves':'Rukavice','pants':'Kalhoty','boots':'Boty','neck':'Kukly a nákrčníky','intercom':'Interkomy'}
+HELMETS={'modular','integral','open'}
+WARM={'jacket','base','gloves','pants','neck'}
+BIKES={'demo-mt07':'Yamaha MT-07 2020 (demo)','demo-cb500':'Honda CB500F 2022 (demo)'}
+def norm(s):return core.norm(s)
+def product(i,name,brand,cat,price=None,stock=None,description='',kind='synthetic_demo',**kw):
+    return dict(sku=str(i),name=name,brand=brand,category=cat,category_label=LABELS.get(cat,cat),price=price,stock=stock,description=description,source_kind=kind,price_kind='demo' if kind=='synthetic_demo' else 'snapshot' if price is not None else 'unknown',homologation='',sizes='',image_url='',url='',winter=False,glasses=False,group=str(i),**{ } ) | kw
+
+def synthetic():
+    rows=[]
+    for b in ['Scorpion','Shark','HJC','Shoei','AGV','LS2','Nolan','Schuberth','Cassida','NOX','Airoh','Caberg']:
+        for cat,title,base in [('modular','Výklopná cestovní helma',3490),('integral','Integrální silniční helma',2790),('open','Otevřená městská helma',1490)]:
+            for j,color in enumerate(['černá','bílá','šedá']):
+                i=f'DEMO-H-{len(rows)+1:03}'
+                rows.append(product(i,f'{b} · {title} {color} (DEMO)',b,cat,base+350*j+100*(len(rows)//9%4),0 if j==2 else j+2,
+                    'Syntetický model pro ukázku vyhledávání. '+title+'. '+('Modelová příprava pro dioptrické brýle.' if cat=='modular' and j==0 else ''),glasses=cat=='modular' and j==0,sizes='S,M,L,XL',group=f'{b}-{cat}'))
+    for b in ['Alpinestars','Dainese','Oxford','RST','iXS','Held','Modeka','Revit']:
+        for cat,title,base,warm in [('jacket','Moto bunda',3490,True),('base','Funkční prádlo',790,True),('gloves','Moto rukavice',990,True),('pants','Moto kalhoty',2490,True),('boots','Moto boty',2390,False),('neck','Moto nákrčník',290,True)]:
+            for j,style in enumerate(['zimní','cestovní','letní']):
+                winter=warm and j==0
+                i=f'DEMO-C-{len(rows)+1:03}'
+                desc='Syntetická položka. '+('Modelová tepelná izolace pro chladné počasí.' if winter else 'Modelová výbava pro '+('teplé počasí a odvětrání.' if j==2 else 'běžné cestování.'))
+                rows.append(product(i,f'{b} · {title} – {style} (DEMO)',b,cat,base+250*(2-j),j+1,desc,winter=winter,sizes='S,M,L,XL'))
+    for b in ['Sena','Cardo','Interphone']:
+        for j in range(3):
+            rows.append(product(f'DEMO-I-{b}-{j}',f'{b} · Komunikátor {j+1} (DEMO)',b,'intercom',1990+1000*j,j+1,'Syntetická ukázka interkomu, bez skutečných technických parametrů.'))
+    return rows
+
+def public_sample():
+    rows=[]
+    with (ROOT/'samples/motovsem.csv').open(encoding='utf-8',newline='') as f:
+        for r in csv.DictReader(f):
+            cat='modular' if 'vyklop' in norm(r['category']) else 'open'
+            rows.append(product(r['sku'],r['name'],r['brand'],cat,float(r['price']),None,r['description'],'public_demo',
+                homologation=r['homologation'],sizes=r['sizes'],url=r['url'],image_url=r.get('image_url',''),glasses='dioptrick' in norm(r['description'])))
+    return rows
+
+def owner_rows(path=XLSX):
+    if not path.is_file():return []
+    rows=[]
+    for r in commerce2.xlsx_rows(path.read_bytes()):
+        name=str(r.get('Název CZ','')).strip()
+        ident=str(r.get('Id','')).strip()
+        if not name or not ident:continue
+        pn=str(r.get('Text (PN) CZ','')).strip()
+        desc=str(r.get('1. E-shop popis CZ',''))
+        h=re.search(r'\b22[.\- ]0[56]\b',desc)
+        size=re.search(r'\b(?:vel\.?\s*)?(XS|S|M|L|XL|XXL|XXXL|2XL|3XL)\s*$',name,re.I)
+        rows.append(product('OWNER-'+ident,name,str(r.get('Výrobce','')),'modular',None,None,desc,'owner_upload',
+            group='OWNER-'+str(r.get('Id Virtuální') or ident),pn=pn,sizes=size[1].upper() if size else '',homologation=('ECE '+h[0].replace('-','.').replace(' ','.')) if h else '',glasses=bool(re.search(r'(?:vhodn\w*|prostor|pripraven\w*)[^.]{0,60}dioptrick',norm(desc)))))
+    return rows
+
+@functools.lru_cache(maxsize=2)
+def _load(stamp):
+    return tuple(public_sample()+synthetic()+owner_rows())
+def catalogue():
+    return _load(XLSX.stat().st_mtime_ns if XLSX.is_file() else -1)
+def status():
+    import ai_search
+    rows=catalogue()
+    return {'total':len(rows),'owner':sum(r['source_kind']=='owner_upload' for r in rows),'public':sum(r['source_kind']=='public_demo' for r in rows),'synthetic':sum(r['source_kind']=='synthetic_demo' for r in rows),'ai_configured':ai_search.configured(),'categories':LABELS,'vehicles':BIKES}
+
+def intent(q):
+    import ai_search
+    s=ai_search.normalize(q)
+    # Only recognised currency budgets; never turn weight into a price.
+    s=re.sub(r'\b(?:do|pod|maximalne)\s*\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram|cm|mm)\b',' ',s)
+    f=core.parse(s)
+    cats=set()
+    rules={'modular':r'\b(?:vyklop\w*|vyklap\w*|modular\w*|flip.up)\b','integral':r'\b(?:integral\w*|full.face)\b','open':r'\b(?:otevren\w*|jet)\b','jacket':r'\bbund\w*\b','base':r'\b(?:termopradl\w*|termotr\w*|funkcni pradl\w*)\b','gloves':r'\brukavic\w*\b','pants':r'\bkalhot\w*\b','boots':r'\b(?:boty|obuv)\b','neck':r'\b(?:kukl\w*|nakrcnik\w*)\b','intercom':r'\binterkom\w*\b'}
+    for k,p in rules.items():
+        if re.search(p,s):cats.add(k);s=re.sub(p,' ',s)
+    winter=bool(re.search(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|termopradl\w*)\b',norm(q)))
+    glasses=bool(re.search(r'\b(?:bryl\w*|dioptrick\w*)\b',s))
+    if f['helmet'] and not cats:cats=HELMETS.copy()
+    if winter and not cats:cats=WARM.copy()
+    if 'base' in cats and 'termo' in norm(q):winter=True
+    part=bool(re.search(r'\b(?:destick\w*|filtr\w*|retez\w*|padak\w*|drzak\w*|plexi|baterie|dil\w*)\b',norm(q)))
+    p=re.search(r'\b(?:do|pod|maximalne|max)\s*(\d+(?:[.,]\d+)?)',s)
+    budget=float(p[1].replace(',','.')) if p else None
+    if p:s=s[:p.start()]+' '+s[p.end():]
+    size=f['size']
+    s=re.sub(r'\bvelikost(?:i)?\s*(?:xxxl|xxl|2xl|3xl|xl|xs|s|m|l|\d{2})\b',' ',s)
+    s=re.sub(r'\b22[., ]?0[56]\b',' ',s)
+    s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|jezdit|nosim|termo\w*)\b',' ',s)
+    words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky'}]
+    return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
+
+def score(r,words):
+    title=norm(' '.join([r['name'],r['brand'],r.get('pn',''),r['sku']]))
+    desc=norm(r['description'])
+    ts=title.split()
+    points=0
+    for w in words:
+        if w in title:points+=8
+        elif w in desc:points+=2
+        elif len(w)>=4 and any(difflib.SequenceMatcher(None,w,t).ratio()>=.82 for t in ts):points+=3
+        else:return None
+    return points
+
+def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None):
+    if not isinstance(query,str) or not 1<=len(query.strip())<=500:raise ValueError('Dotaz musí mít 1–500 znaků.')
+    if category and category not in LABELS:raise ValueError('Neznámá kategorie.')
+    if vehicle and vehicle not in BIKES:raise ValueError('Neznámý demo motocykl.')
+    if budget is not None:
+        if type(budget) not in (int,float) or not 0<=budget<=1000000:raise ValueError('Neplatný rozpočet.')
+    t=time.perf_counter();f=intent(query);items=list(catalogue() if rows is None else rows)
+    max_price=min([x for x in (budget,f['max_price']) if x is not None],default=None)
+    def answer(results,message,mode='Lokální vyhledávání',total=None):
+        return {'results':results,'total':len(results) if total is None else total,'filters':f|{'max_price':max_price},'message':message,'mode':mode,'elapsed_ms':round((time.perf_counter()-t)*1000),'categories':LABELS,'vehicle':BIKES.get(vehicle,'')}
+    if f['part']:return answer([],'Pro tento díl nemáme ověřené vazby na motocykly. Vyber motocykl pro ukázku budoucího konfigurátoru; skutečnou kompatibilitu zatím nelze potvrdit.')
+    if f['strict_weight'] or f['negative']:return answer([],'Tento přesný požadavek zatím není podporovaný v prezentačním indexu. Zkus jiné upřesnění.')
+    cats=set(f['categories'])
+    if category:
+        selected=HELMETS if category=='helmet' else {category}
+        cats=cats&selected if cats else selected
+        if not cats:return answer([],'Zvolená kategorie neodpovídá dotazu.')
+    ranked=[]
+    for r in items:
+        if cats and r['category'] not in cats:continue
+        if f['winter'] and not r['winter']:continue
+        if f['glasses'] and not r['glasses']:continue
+        if max_price is not None and (r['price'] is None or r['price']>max_price):continue
+        if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):continue
+        if f['homologation'] and f['homologation'] not in r['homologation']:continue
+        if f['size'] and f['size'] not in r['sizes'].split(','):continue
+        points=score(r,f['words'])
+        if points is None:continue
+        if not (cats or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
+        priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
+        ranked.append((points,priority,r))
+    ranked.sort(key=lambda x:(-x[0],-x[1],x[2]['price'] is None,x[2]['price'] or 0,x[2]['sku']))
+    selected=[r for _,_,r in ranked]
+    if sort=='price_asc':selected.sort(key=lambda r:(r['price'] is None,r['price'] or 0))
+    if sort=='price_desc':selected.sort(key=lambda r:(r['price'] is None,-(r['price'] or 0)))
+    total=len(selected);mode='Lokální relevance + filtry'
+    # Cloud sees a bounded public/synthetic shortlist only. Owner XLSX never sent.
+    if use_ai and selected and sort=='relevance':
+        import ai_search
+        candidates=[r for r in selected if r['source_kind']!='owner_upload'][:24]
+        if ai_search.configured() and candidates:
+            try:
+                # The shared API helper sees only the allowlisted fields.
+                ids=ai_search.select_remote(query,candidates)
+                lookup={r['sku']:r for r in candidates}
+                selected=[lookup[i] for i in dict.fromkeys(ids) if i in lookup]+[r for r in selected if r['source_kind']=='owner_upload']
+                total=len(selected);mode='OpenAI výběr z max. 24 položek + lokální import'
+            except Exception:mode='Lokální výsledky · OpenAI nedostupné'
+        else:mode='Lokální výsledky · OpenAI není nastaveno nebo není vhodný vzorek'
+    out=[]
+    for r in selected[:36]:
+        reason=[]
+        if f['winter']:reason.append('zimní provedení')
+        if f['glasses']:reason.append('popis uvádí přípravu pro brýle')
+        if max_price is not None:reason.append('v rozpočtu')
+        if f['homologation']:reason.append('homologace v popisu')
+        out.append({**r,'description':r['description'][:650],'reason':', '.join(reason) or 'shoda názvu, kategorie nebo parametrů'})
+    return answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)

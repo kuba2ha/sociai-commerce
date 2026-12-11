@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MotoVšem – lokální vizuální test SOCIAI</title><style>
+*{box-sizing:border-box}body{margin:0;background:#eee;font:14px system-ui;color:#222}header{position:sticky;top:0;z-index:2000;padding:12px 18px;background:#1a1b22;color:white;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a{color:#d5c6ff}header select,header button{padding:7px 10px;border:1px solid #777;border-radius:6px;background:#30313b;color:white;font:inherit}header input{max-width:230px;color:white}header small{color:#ccc}#stage{position:relative;width:min(100%,1440px);margin:auto;background:white}#shot{display:block;width:100%;height:auto;user-select:none;pointer-events:none}#overlay{position:absolute;z-index:20}#overlay form{height:100%;display:flex;background:white;border-radius:4px;box-shadow:0 0 0 1px #999}#overlay input{min-width:0;flex:1;padding:2px 8px;font:inherit;border:0;background:white;outline:none;border-radius:4px}#overlay input:focus{box-shadow:inset 0 0 0 2px #ba2424}#overlay button[type=submit]{border:0;background:#c92424;color:white;cursor:pointer;padding:0 8px;font-weight:bold}#mark{position:absolute;border:2px dashed #aa6cff;pointer-events:none;background:#a86aff25;z-index:30}#stage.calibrate{cursor:crosshair;touch-action:none}#stage.calibrate #overlay{display:none}#instructions{max-width:760px;margin:40px auto;background:white;padding:25px;border:1px solid #ddd;border-radius:10px;line-height:1.55}#instructions code{background:#eee;padding:2px 6px} [hidden]{display:none!important}
+</style></head><body>
+<header><strong>LOKÁLNÍ DEMO · SOCIAI</strong><span>Discovery · AI poradit uvnitř vyhledávání</span><small id="status">Kontrola API…</small><button id="markBtn" disabled>Označit search bar</button><label>Vlastní snímek: <input type="file" id="file" accept="image/png,image/jpeg,image/webp"></label><a href="/discovery">Katalog a testy</a></header>
+<div id="instructions"><h1>Skutečný vzhled MotoVšem</h1><p>Tato stránka zobrazí snímek veřejné homepage a na původní místo vyhledávacího pole umístí SOCIAI Search. Ostatní části jsou pouze obraz, bez přihlášení, košíku či plateb.</p><p>Pro automatické zachycení spusť v adresáři projektu <code>python -m pip install playwright</code> a <code>python capture_motovsem.py</code>. Nebo nahraj vlastní PNG screenshot v horní liště a myší označ původní vyhledávací pole. Snímek zůstane v tomto počítači.</p></div>
+<main id="stage" hidden><img id="shot" alt="Snímek veřejné homepage MotoVšem pro interní vizuální test"><div id="overlay" hidden><form action="/motovsem-demo" method="get"><input id="query" name="q" type="search" placeholder="Hledejte produkty…" aria-label="Testovací vyhledávání SOCIAI" maxlength="1000"><button type="submit">Hledat</button></form></div><div id="mark" hidden></div></main>
+<script src="/sdk/discovery.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id);
+const cfg={input:"#query",endpoint:"/api/discovery/search",model:"",notice:"Lokální pilot · sklad nepotvrzen",debounce:350};
+const sdk=SociaiDiscovery.mount(cfg);
+let rect=null,drag=null,objectUrl=null;
+function setBox(b){
+ if(!b||!$("shot").naturalWidth||!$("shot").naturalHeight)return;
+ const w=$("shot").naturalWidth,h=$("shot").naturalHeight;
+ const normalized={x:b.x/w,y:b.y/h,w:b.w/w,h:b.h/h};
+ if(!Object.values(normalized).every(Number.isFinite)||normalized.x<0||normalized.y<0||normalized.w<=0||normalized.h<=0||normalized.x+normalized.w>1.001||normalized.y+normalized.h>1.001)return;
+ rect=normalized;const o=$("overlay");o.style.left=100*rect.x+"%";o.style.top=100*rect.y+"%";o.style.width=100*rect.w+"%";o.style.height=100*rect.h+"%";o.hidden=false;
+ $("stage").classList.remove("calibrate");$("mark").hidden=true;
+ $("markBtn").textContent="Upravit polohu";
+}
+function load(src,box){
+ $("shot").onload=()=>{$("instructions").hidden=true;$("stage").hidden=false;$("stage").style.maxWidth=$("shot").naturalWidth+"px";$("markBtn").disabled=false;$("overlay").hidden=true;if(box)setBox(box);else startMark();};
+ $("shot").onerror=()=>{$("instructions").hidden=false;$("stage").hidden=true;};
+ $("shot").src=src;
+}
+function startMark(){drag=null;$("stage").classList.add("calibrate");$("markBtn").textContent="Tahem označ vyhledávací pole";$("mark").hidden=true;}
+$("markBtn").onclick=startMark;
+function point(e){const r=$("shot").getBoundingClientRect();return {x:Math.min(r.width,Math.max(0,e.clientX-r.left)),y:Math.min(r.height,Math.max(0,e.clientY-r.top)),width:r.width,height:r.height};}
+$("stage").addEventListener("pointerdown",e=>{if(!$("stage").classList.contains("calibrate"))return;drag=point(e);$("stage").setPointerCapture(e.pointerId);$("mark").hidden=false;});
+$("stage").addEventListener("pointermove",e=>{if(!drag)return;const p=point(e);const x=Math.min(p.x,drag.x),y=Math.min(p.y,drag.y),w=Math.abs(p.x-drag.x),h=Math.abs(p.y-drag.y);Object.assign($("mark").style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"});});
+$("stage").addEventListener("pointerup",e=>{if(!drag)return;const p=point(e),x=Math.min(p.x,drag.x),y=Math.min(p.y,drag.y),w=Math.abs(p.x-drag.x),h=Math.abs(p.y-drag.y);drag=null;if(w<40||h<10){$("mark").hidden=true;return;}setBox({x:x/p.width*$("shot").naturalWidth,y:y/p.height*$("shot").naturalHeight,w:w/p.width*$("shot").naturalWidth,h:h/p.height*$("shot").naturalHeight});});
+$("file").onchange=()=>{const f=$("file").files[0];if(!f||!["image/png","image/jpeg","image/webp"].includes(f.type))return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);load(objectUrl,null);};
+
+fetch("/api/motovsem/ai-status").then(r=>r.json()).then(d=>{$("status").textContent=d.configured?"Klíč nastaven · "+d.model+" · API se ověří dotazem":"OpenAI klíč nenastaven";}).catch(()=>$("status").textContent="Stav API nedostupný");
+fetch("/snapshot/geometry.json").then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>load("/snapshot/home.png",d.box)).catch(()=>{});
+</script></body></html>

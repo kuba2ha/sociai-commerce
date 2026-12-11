@@ -131,6 +131,12 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed(): return self.reply({'error':'Pouze localhost.'},403)
   p=urllib.parse.urlsplit(self.path).path
   if p=='/': return self.reply((ROOT/'web/index.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/discovery': return self.reply((ROOT/'web/discovery.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/discovery-snapshot': return self.reply((ROOT/'web/discovery-snapshot.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/sdk/discovery.js': return self.reply((ROOT/'web/sdk/discovery.js').read_bytes(),typ='application/javascript; charset=utf-8')
+  if p=='/api/discovery/status':
+   import discovery
+   return self.reply(discovery.status())
   if p=='/motovsem-snapshot': return self.reply((ROOT/'web/motovsem-snapshot.html').read_bytes(),typ='text/html; charset=utf-8')
   if p=='/snapshot/home.png':
    path=ROOT/'local_snapshot'/'home.png'
@@ -160,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=20_000_000: raise ValueError('Maximální velikost 20 MB.')
    d=json.loads(self.rfile.read(n)); p=self.path
+   if p=='/api/discovery/search':
+    import discovery
+    return self.reply(discovery.search(d.get('query',''),str(d.get('category','')),d.get('budget'),d.get('stock') is True,str(d.get('vehicle','')),d.get('use_ai') is True,str(d.get('sort','relevance'))))
    if p=='/api/motovsem/search':
     q=str(d.get('query','')).strip()
     if not q or len(q)>1000: raise ValueError('Dotaz musí mít 1–1000 znaků.')
