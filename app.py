@@ -129,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed(): return self.reply({'error':'Pouze localhost.'},403)
   p=urllib.parse.urlsplit(self.path).path
   if p=='/': return self.reply((ROOT/'web/index.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/shop-demo': return self.reply((ROOT/'web/shop-demo.html').read_bytes(),typ='text/html; charset=utf-8')
+  if p=='/sdk/search.js': return self.reply((ROOT/'web/sdk/search.js').read_bytes(),typ='application/javascript; charset=utf-8')
   if p=='/api/lab': return self.reply({'tests':commerce2.lab()})
   if p=='/api/stats': return self.reply(stats())
   if p=='/api/models': return self.reply({'models':models()})
