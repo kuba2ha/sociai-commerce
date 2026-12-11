@@ -192,7 +192,7 @@ def assist(query,state=None,clear_vehicle=False):
         items.sort(key=lambda r:not bool(r.get('suggested_size')))
         return response(state,items[:24],message='Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.',sizing=True,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
     for r in items:r['cart_allowed']=r['price'] is not None and (r['stock'] is None or r['stock']>0)
-    options=[]
+    options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
     return response(state,items,message=result.get('advice') or result['message'],options=options,engine=result.get('engine','rules'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
