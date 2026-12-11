@@ -61,7 +61,7 @@ def residual_words(p):
     """Remove only recognised use-case language; preserve other requested terms."""
     words=d.intent(p["corrected"])["words"]
     # Numeric model tokens and recognised brands already have hard checks.
-    noise=re.compile(r"^(?:potim|potit|poceni|potu|propoc\w*|odvod|odvadi|hork\w*|prodysn\w*|odvetr\w*|kombinez\w*|dest\w*|prsi|prset|nepromok\w*|vodotesn\w*|waterproof|vodoodol\w*|vodeodol\w*|dalnic\w*|chci|potrebuji|hledam|mam|jezdit|jezdim|jizd\w*|clovek\w*|hodne|dost|casto|velmi|silne|ve|pri|pod|pro|na|do|se|aby|mi|je|v|s)$")
+    noise=re.compile(r"^(?:potim|potit|poceni|potu|propoc\w*|odvod|odvadi|hork\w*|prodysn\w*|odvetr\w*|kombinez\w*|dest\w*|prsi|prset|nepromok\w*|vodotesn\w*|waterproof|vodoodol\w*|vodeodol\w*|dalnic\w*|chci|potrebuji|hledam|mam|jezdit|jezdim|jizd\w*|clovek\w*|hodne|dost|casto|velmi|silne|uplne|naprosto|totalne|strasne|cely|cela|cele|jsem|byvam|ve|pri|pod|pro|na|do|se|aby|mi|je|v|s)$")
     return [w for w in words if w not in p["brands"] and w not in p["model_tokens"] and not noise.fullmatch(w)]
 
 def semantic_candidates(q,p,rows):
@@ -131,7 +131,7 @@ def search(query,baseline):
         item=discovery_photos.decorate(dict(r))
         item["description"]=r["description"][:650]
         item["reason"]=prior.get(r["sku"],{}).get("reason","Shoda s katalogovými atributy")
-        if semantic:item["reason"]="Shoda s popisem a požadovanými atributy; nejde o ověření vhodnosti"
+        if semantic:item["reason"]=("Popis uvádí prodyšnost nebo odvod potu" if p["use"]=="heat" else "Popis uvádí ochranu proti vodě" if p["use"]=="rain" else "Popis uvádí přípravu pro brýle")+(" · fiktivní vlastnost" if r["source_kind"]=="synthetic_demo" else " · údaj z katalogu")
         results.append(item)
     # Keep all baseline candidates on the ordinary path, in original order if omitted.
     if not semantic:
