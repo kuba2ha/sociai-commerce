@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Windows audit: all modes 12/12 target names; rules/hybrid/LLM advice 0/5, 0/5, 3/5; settled median 20.6/37.5/3682.6 ms. Introduce smart routing: bypass inference for strong lexical results; conservative evidence-based fast advice, no winter results for overheating; optional LLM only for unresolved requests. Add smart audit mode and regression tests; actual new Windows timing pending. No index change.
 - Add read-only performance audit for 19 fixed queries, three actual handler modes, per-service latency and failures, target top-five hits and evidence checks. Owner reports slow/inaccurate preview. No functional changes; local results pending.
 - Add opt-in Ollama Qwen2.5:7b second-pass structured intent interpretation and eligible product-name ranking / explicit suggestions, curated use-case advice. Immediate baseline results, idle/submit enrichment and stale response guards. No change to catalogue or index, no cloud or real checkout. Live model quality/latency pending.
 
