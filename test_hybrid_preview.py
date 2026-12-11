@@ -65,3 +65,9 @@ class PreviewTests(unittest.TestCase):
             r=p.search(q,b)
         self.assertEqual(r["results"],b["results"])
         self.assertEqual(r["engine"],"rules_fallback")
+
+    def test_public_items_before_synthetic_even_if_omitted_by_vector(self):
+        q="vyklopna helma";b=self.baseline(q)
+        with patch.dict("os.environ",{"SOCIAI_HYBRID_PREVIEW":"1","SOCIAI_TYPESENSE_KEY":"test"}),patch("hybrid_preview.rank",side_effect=lambda n,q,a,k:[r for r in a if r["source_kind"]=="synthetic_demo"][:5]):
+            r=p.search(q,b)
+        self.assertEqual(r["results"][0]["source_kind"],"public_demo")
