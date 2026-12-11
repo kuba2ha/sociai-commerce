@@ -5,8 +5,8 @@ class DiscoveryTests(unittest.TestCase):
     def setUp(self):self.rows=d.public_sample()+d.synthetic()
     def search(self,q,**kw):return d.search(q,rows=self.rows,**kw)
     def test_sample(self):
-        self.assertEqual(len(self.rows),278)
-        self.assertEqual(len({r['sku'] for r in self.rows}),278)
+        self.assertEqual(len(self.rows),379)
+        self.assertEqual(len({r['sku'] for r in self.rows}),379)
     def test_budget(self):
         x=self.search('helma do 2')
         self.assertGreater(x['total'],0)
