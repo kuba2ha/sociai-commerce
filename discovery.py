@@ -12,7 +12,7 @@ WARM={'jacket','base','gloves','pants','neck'}
 BIKES={'demo-mt07':'Yamaha MT-07 2020 (demo)','demo-cb500':'Honda CB500F 2022 (demo)'}
 def norm(s):return core.norm(s)
 def product(i,name,brand,cat,price=None,stock=None,description='',kind='synthetic_demo',**kw):
-    return dict(sku=str(i),name=name,brand=brand,category=cat,category_label=LABELS.get(cat,cat),price=price,stock=stock,description=description,source_kind=kind,price_kind='demo' if kind=='synthetic_demo' else 'snapshot' if price is not None else 'unknown',homologation='',sizes='',image_url='',url='',winter=False,glasses=False,group=str(i),**{ } ) | kw
+    return dict(sku=str(i),name=name,brand=brand,category=cat,category_label=LABELS.get(cat,cat),price=price,stock=stock,description=description,source_kind=kind,price_kind='demo' if kind=='synthetic_demo' else 'snapshot' if price is not None else 'unknown',homologation='',sizes='',image_url='',url='',winter=False,glasses=False,group=str(i),**{} ) | kw
 
 def synthetic():
     rows=[]
@@ -41,6 +41,14 @@ def public_sample():
             cat='modular' if 'vyklop' in norm(r['category']) else 'open'
             rows.append(product(r['sku'],r['name'],r['brand'],cat,float(r['price']),None,r['description'],'public_demo',
                 homologation=r['homologation'],sizes=r['sizes'],url=r['url'],image_url=r.get('image_url',''),glasses='dioptrick' in norm(r['description'])))
+    rows.append(product("MV-392978","Scorpion EXO-930 Solid černá","Scorpion","modular",4290,None,"Výklopná silniční přilba s odnímatelnou bradovou částí a sluneční clonou.","public_demo",url="https://www.motovsem.cz/vyklopna-helma-scorpion-exo-930-solid-cerna-p392978/",winter=False,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-1131064","Scorpion EXO-930 EVO Solid bílá","Scorpion","modular",5699,None,"Výklopná přilba; výklopné a otevřené provedení dle produktového popisu.","public_demo",url="https://www.motovsem.cz/vyklopna-helma-scorpion-exo-930-evo-solid-bila-p1131064/",winter=False,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-1274659","Shark Ridill 2 Blank matná černá","Shark","integral",4990,None,"Integrální přilba s vnitřní sluneční clonou, přípravou pro Pinlock 70 a prostorem pro dioptrické brýle. Hmotnost 1470 g dle popisu.","public_demo",url="https://www.motovsem.cz/integralni-helma-shark-ridill-2-blank-matna-cerna-p1274659/?cid=530",winter=False,glasses=True,homologation="ECE 22.06",sizes="XS,S,M,L,XL,2XL"))
+    rows.append(product("MV-1280563","RICHA GOTHAM 3 černá","RICHA","jacket",4640,None,"Textilní moto bunda s vyjímatelnou tepelnou vložkou.","public_demo",url="https://www.motovsem.cz/bunda-na-motorku-richa-gotham-3-cerna-p1280563/",winter=True,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-1093689","iXS LORIN-ST X55051 šedo-černo-neonově žlutá","iXS","jacket",4999,None,"Moto bunda s vyjímatelnou tepelnou vložkou a ramenními a loketními chrániči dle popisu.","public_demo",url="https://www.motovsem.cz/bunda-na-motorku-ixs-lorin-st-x55051-sedo-cerno-neonove-zluty-p1093689/?cid=483",winter=True,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-376533","Alpinestars RIDE TECH WINTER dlouhý rukáv","Alpinestars","base",2459,None,"Zimní funkční triko s dlouhými rukávy.","public_demo",url="https://www.motovsem.cz/termopradlo-s-dlouhym-rukavem-ride-tech-winter-alpinestars-sede-cerne-p376533/?cid=490",winter=True,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-1197190","Rebelhorn Summit Winter WP Black","Rebelhorn","gloves",2299,None,"Dlouhé cestovní moto rukavice určené pro zimní podmínky.","public_demo",url="https://www.motovsem.cz/textilno-kozene-rukavice-rebelhorn-summit-winter-wp-black-p1197190/?cid=442",winter=True,glasses=False,homologation="",sizes=""))
+    rows.append(product("MV-1180972","RST Pro Series Adventure-X CE BLU2","RST","jacket",8990,None,"Cestovní moto bunda s vyjímatelnou tepelnou vložkou kombinovanou s voděodolnou membránou dle popisu.","public_demo",url="https://www.motovsem.cz/bunda-na-motorku-rst-102409-pro-series-adventure-x-ce-blu2-p1180972/",winter=True,glasses=False,homologation="",sizes=""))
     return rows
 
 def owner_rows(path=XLSX):
@@ -91,7 +99,7 @@ def intent(q):
     s=re.sub(r'\bvelikost(?:i)?\s*(?:xxxl|xxl|2xl|3xl|xl|xs|s|m|l|\d{2})\b',' ',s)
     s=re.sub(r'\b22[., ]?0[56]\b',' ',s)
     s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|jezdit|nosim|termo\w*)\b',' ',s)
-    words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky'}]
+    words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','neco','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky'}]
     return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
 
 def score(r,words):
@@ -158,7 +166,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     out=[]
     for r in selected[:36]:
         reason=[]
-        if f['winter']:reason.append('zimní provedení')
+        if f['winter']:reason.append('tepelná vložka nebo zimní určení')
         if f['glasses']:reason.append('popis uvádí přípravu pro brýle')
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
