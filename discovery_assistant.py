@@ -4,6 +4,7 @@ No remote shop writes, no customer profiles, no cloud calls from this endpoint.
 import re
 import discovery as d
 import discovery_spell as spell
+import supplier_catalog
 
 MODELS={
  'mt07':{'label':'Yamaha MT-07','years':[2018,2019,2020,2021,2022,2023,2024]},
@@ -132,7 +133,9 @@ def assist(query,state=None,clear_vehicle=False):
         fixture_query=s
         for pattern in MODEL_RE.values():fixture_query=re.sub(pattern,' ',fixture_query)
         rows=fixtures(state['model'],state['year'],state['part'],fixture_query,state['part_budget'],state['part_strict'])
-        return response(state,rows,message='Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.' if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
+        if not constraint['negative'] and not constraint['strict_weight']:
+            rows=supplier_catalog.public_fitment(state['model'],state['year'],state['part'],state['part_budget'],state['part_strict'])+rows
+        return response(state,rows,message=('Veřejný dodavatelský údaj a oddělené syntetické vazby. Před nákupem ověřte variantu; nejde o nabídku MotoVšem.' if any(r.get('fitment_kind')=='supplier_reference' for r in rows) else 'Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.') if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
     # Product sizing: no body data is sent to OpenAI or stored in the returned context.
     item_query=text
     # Unlabelled height/weight: ask for the relevant circumference instead of guessing.
