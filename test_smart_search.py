@@ -55,3 +55,8 @@ class SmartSearchTests(unittest.TestCase):
             r=assistant.assist("Co si vzít na moto když mi je zima")
         self.assertTrue(r["results"])
         self.assertTrue(all(not x["cart_allowed"] for x in r["results"]))
+
+    def test_hot_is_not_cold(self):
+        self.assertEqual(smart.broad_intent("Co si mám vzít když je mi teplo"),"heat")
+        self.assertEqual(smart.broad_intent("Teplé oblečení na motorce"),"cold")
+        self.assertIsNone(smart.broad_intent("Co si mám vzít když mi není zima"))
