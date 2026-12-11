@@ -83,7 +83,7 @@ def name_cases(seed=SEED):
         one=edit_options(words)
         prefix=[]
         for i,w in enumerate(words):
-            if w.isalpha() and len(w)>=5:
+            if w.isalpha() and len(w)>=4:
                 for n in range(3,len(w)):
                     prefix.append(words[:i]+(w[:n],)+words[i+1:])
         two=set()
