@@ -1,0 +1,72 @@
+"""Fast intent routing for the local demo, ahead of optional expensive inference.
+Broad advice only when the query's remaining language is understood.
+Never use benchmark target IDs or silently drop additional requirements.
+"""
+import os,re,time
+import discovery as d
+import local_advisor as advisor
+import hybrid_preview as hybrid
+
+PATTERNS={
+ "cold":r"\b(?:zim\w*|mrzn\w*|promrz\w*|chlad\w*|prochlad\w*|zahrat|zahral\w*|tepl\w*)\b",
+ "heat":r"\b(?:potim|potit|pocen\w*|zpocen\w*|propocen\w*|prehriv\w*|hork\w*|vedr\w*|odvod\s+potu)\b",
+ "rain":r"\b(?:dest\w*|prsi|prset|mokn\w*|promok\w*|nepromok\w*|vodoodol\w*|vodeodol\w*)\b",
+ "beginner":r"\b(?:zacin\w*|zacatecn\w*|zacat\w*|prvni\s+jizd\w*|prvni\s+motork\w*)\b",
+ "glasses":r"\b(?:bryl\w*|dioptrick\w*)\b",
+}
+# Restrict automatic expansion to understood conversational language, rather than
+# a blacklist that can miss novel product requirements. Unrecognized modifiers
+# stay on the original search path.
+COMMON=re.compile(r"^(?:a|ale|aby|az|co|jak|jakou|jaky|jake|kdyz|kde|ktery|kterou|ktere|by|bych|bychom|byste|si|se|mi|me|mne|ja|je|jsem|mam|mel|mela|melo|mohl|mohla|chci|chtel|chtela|potrebuji|potrebuju|hledam|hledat|nevim|porad\w*|doporuc\w*|oblect|oblek\w*|vzit|vzala|vzal|koupit|poridit|nosim|nosit|oblec\w*|vybav\w*|na|v|ve|s|z|ze|pro|pri|pod|do|za|po|sebe|moto|motork\w*|motocykl\w*|jezdi\w*|jizd\w*|cestou|venku|kombinez\w*|hodne|dost|uplne|strasne|velmi|silne|cele|cely|casto|vzdy|hlavne|ted|nejak\w*|neco|hel[mm]\w*|prilb\w*|vyklop\w*|integral\w*|otevren\w*|bund\w*|rukavic\w*|kalhot\w*|bot\w*|obuv|kukl\w*|nakrcnik\w*|funkcni|pradl\w*|termopradl\w*|potu)$")
+
+def enabled():
+    return os.environ.get("SOCIAI_SMART_ROUTING","1")!="0" and (advisor.enabled() or hybrid.enabled())
+
+def signals(query):
+    s=d.norm(query)
+    return [k for k,p in PATTERNS.items() if re.search(p,s)]
+
+def broad_intent(query):
+    s=d.norm(query)
+    # Do not broaden numeric constraints, exclusions or multi-intent queries.
+    if re.search(r"\d",s):return None
+    if re.search(r"\b(?:ne|bez|nechci|jen|pouze|nikoli|krome|nesmi|musi|nutne|skladem)\b",s):return None
+    hits=signals(s)
+    if len(hits)!=1:return None
+    # Remove recognized intent expressions before checking all residual tokens.
+    residual=re.sub(PATTERNS[hits[0]]," ",s)
+    if any(not COMMON.fullmatch(w) for w in re.findall(r"[a-z0-9]+",residual)):return None
+    # These are advisory phrases, not isolated catalogue queries.
+    if not advisor.question_like(s) and len(s.split())<3:return None
+    if hits[0]=="glasses" and not re.search(r"\b(?:hel[m]?\w*|prilb\w*)\b",s):return None
+    return hits[0]
+
+def resolve(query,baseline,use_ai=False):
+    start=time.perf_counter()
+    if any(r["source_kind"]=="owner_upload" for r in baseline["results"]):
+        return dict(baseline,ai_available=False,engine="rules_private")
+    intent=broad_intent(query)
+    if intent:
+        proposed=advisor.route(query,intent,advisor.public_rows())
+        if proposed is not None:
+            rows,advice=proposed
+            # Warm base layers can have breathable fabrics too, but are not
+            # the default answer to a request for relief from overheating.
+            if intent=="heat":rows=[r for r in rows if not r["winter"]]
+            return dict(baseline,results=rows,total=len(rows),advice=advice,
+                message="Návrhy z prezentačního katalogu; ověřte vhodnost, cenu a sklad.",
+                suggestions=[],engine="fast_advisor",ai_available=False,ai_intent=intent,
+                elapsed_ms=baseline.get("elapsed_ms",0)+round((time.perf_counter()-start)*1000))
+    # Strong lexical matches are sufficient. Keep their ordering and constraints.
+    # BGE remains available for explicitly recognized semantic evidence requests.
+    result=baseline
+    if hybrid.enabled() and signals(query) and intent is None:
+        result=hybrid.search(query,baseline)
+    # Ask Qwen only for unresolved requests without a clear intent, exact digits,
+    # known completions or already usable results. The existing model adapter
+    # further checks constraints and candidate provenance.
+    needed=advisor.enabled() and not result["results"] and not result.get("suggestions") and not signals(query) and len(query.strip())>=3 and not re.search(r"\d",query)
+    if needed and use_ai:
+        result=advisor.enhance(query,result)
+        return dict(result,ai_available=False)
+    return dict(result,ai_available=needed)
