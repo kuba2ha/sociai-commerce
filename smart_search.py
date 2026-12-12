@@ -8,16 +8,16 @@ import local_advisor as advisor
 import hybrid_preview as hybrid
 
 PATTERNS={
- "cold":r"\b(?:zim\w*|mrzn\w*|promrz\w*|chlad\w*|prochlad\w*|zahrat|zahral\w*)\b|\btepl(?:e|ou|a|y|ych)\s+(?:oblec\w*|bund\w*|rukavic\w*|vrstv\w*|pradl\w*|kalhot\w*)\b",
- "heat":r"\b(?:potim|potit|pocen\w*|zpocen\w*|propocen\w*|prehriv\w*|hork\w*|vedr\w*|odvod\s+potu)\b|\b(?:je\s+mi|byva\s+mi|mam)\s+(?:moc\s+)?teplo\b",
- "rain":r"\b(?:dest\w*|prsi|prset|mokn\w*|promok\w*|nepromok\w*|vodoodol\w*|vodeodol\w*)\b",
- "beginner":r"\b(?:zacin\w*|zacatecn\w*|zacat\w*|prvni\s+jizd\w*|prvni\s+motork\w*)\b",
- "glasses":r"\b(?:bryl\w*|dioptrick\w*)\b",
+ "cold":r"\b(?:zim\w*|mrzn\w*|zmrzl\w*|zeb\w*|promrz\w*|chlad\w*|prochlad\w*|zahrat|zahral\w*)\b|\btepl(?:e|ou|a|y|ych)\s+(?:oblec\w*|bund\w*|rukavic\w*|vrstv\w*|pradl\w*|kalhot\w*)\b",
+ "heat":r"\b(?:potim|potit|pocen\w*|potem|zpocen\w*|propocen\w*|prehriv\w*|hork\w*|vedr\w*|odvod\s+potu)\b|\b(?:je\s+mi|byva\s+mi|mam)\s+(?:moc\s+)?teplo\b",
+ "rain":r"\b(?:dest\w*|prsi|prset|zmok\w*|mokn\w*|promok\w*|nepromok\w*|vodoodol\w*|vodeodol\w*)\b",
+ "beginner":r"\b(?:zacin\w*|zacatecn\w*|zacat\w*|novacek|novack\w*|prvni\s+jizd\w*|prvni\s+motork\w*)\b",
+ "glasses":r"\b(?:bryl\w*|brejl\w*|dioptrick\w*)\b",
 }
 # Restrict automatic expansion to understood conversational language, rather than
 # a blacklist that can miss novel product requirements. Unrecognized modifiers
 # stay on the original search path.
-COMMON=re.compile(r"^(?:a|ale|aby|az|co|jak|jakou|jaky|jake|kdyz|kde|ktery|kterou|ktere|by|bych|bychom|byste|si|se|mi|me|mne|ja|je|jsem|mam|mel|mela|melo|mohl|mohla|chci|chtel|chtela|potrebuji|potrebuju|hledam|hledat|nevim|porad\w*|doporuc\w*|oblect|oblek\w*|vzit|vzala|vzal|koupit|poridit|nosim|nosit|oblec\w*|vybav\w*|na|v|ve|s|z|ze|pro|pri|pod|do|za|po|sebe|moto|motork\w*|motorce|motocykl\w*|jezdi\w*|jizd\w*|cestou|venku|kombinez\w*|hodne|dost|uplne|strasne|velmi|silne|cele|cely|casto|vzdy|hlavne|ted|nejak\w*|neco|hel[mm]\w*|prilb\w*|vyklop\w*|integral\w*|otevren\w*|bund\w*|rukavic\w*|kalhot\w*|bot\w*|obuv|kukl\w*|nakrcnik\w*|funkcni|pradl\w*|termopradl\w*|potu)$")
+COMMON=re.compile(r"^(?:a|ale|aby|az|co|jak|jakou|jaky|jake|kdyz|kde|ktery|kterou|ktere|by|bych|bychom|byste|si|se|mi|me|mne|ja|je|jsem|mam|mel|mela|melo|mohl|mohla|chci|chtel|chtela|potrebuji|potrebuju|hledam|hledat|nevim|porad\w*|doporuc\w*|oblect|oblek\w*|vzit|vzala|vzal|koupit|poridit|nosim|nosit|oblec\w*|vybav\w*|na|v|ve|s|z|ze|pro|pri|pod|do|za|po|sebe|moto|motork\w*|motorce|motocykl\w*|jezdi\w*|jizd\w*|cestou|venku|kombinez\w*|hodne|dost|uplne|strasne|velmi|silne|cele|cely|casto|vzdy|hlavne|ted|nejak\w*|neco|hel[mm]\w*|prilb\w*|vyklop\w*|integral\w*|otevren\w*|bund\w*|rukavic\w*|kalhot\w*|bot\w*|obuv|kukl\w*|nakrcnik\w*|funkcni|pradl\w*|termopradl\w*|potu|lete|letnim|zimnim|rano|vecer|del\w*|dels\w*|krat\w*|uplne|hodinu|hodine|hodinach|ruce|rukou|telo|tela|telu|vrstv\w*|pomuze|pomohlo|pomoc|poradite|prosim|potrebuval|potreboval|potrebovala|vybrat|vybirat|vyberu|hledam|vhodn\w*|hodi|vejdou|vlezu|tlaci|nosim|zacatek|sezony|cest\w*|vylet\w*|cely|cele|cestach)$")
 
 def enabled():
     return os.environ.get("SOCIAI_SMART_ROUTING","1")!="0" and (advisor.enabled() or hybrid.enabled())
