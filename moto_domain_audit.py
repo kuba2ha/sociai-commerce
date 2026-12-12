@@ -215,6 +215,7 @@ def preview_probes():
         print("External service calls attempted:",service.call_count)
     print("Assistant outcome counts:",dict(sorted(counts.items())))
     print("Category candidates do NOT establish fulfillment of every query qualifier; review product evidence and data availability separately.")
+    return dict(counts)
 
 def structured_probes():
     import moto_query_plan as planner
