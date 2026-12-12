@@ -64,12 +64,29 @@ LIMIT=re.compile(r"\b(?:do|pod|max|maximalne|od|nad|minimalne)\s*$")
 # negatives, brand/model tokens, price terms or arbitrary unknown words.
 OPENING=re.compile(r"^(?:(?:dobry den|ahoj|cau|zdar|hele|prosim|potreboval bych|potrebovala bych|chtel bych|chtela bych|shanim|koukam po|rad bych|rada bych|hledam|potrebuji|potrebuju|chci)\b[\s,:!?]*)+")
 
+THOUSANDS={"jednoho":1,"jedne":1,"dva":2,"dve":2,"dvou":2,"tri":3,"ctyri":4,"ctyr":4,"pet":5,"peti":5,"sest":6,"sesti":6,"sedm":7,"sedmi":7,"osm":8,"osmi":8,"devet":9,"deviti":9,"deset":10,"deseti":10}
+COLLOQUIAL_BUDGET=re.compile(r"\b(do|pod|max|maximalne|nejvyse|nejvic)\s+(\d{1,2}|"+ "|".join(THOUSANDS)+r")\s+(?:litru|litry|litr|tisic(?:e|u)?)\b")
+REQUEST_OPENING=re.compile(r"^(?:(?:dobry den|ahoj|cau|zdar|hele|prosim|potreboval bych|potrebovala bych|chtel bych|chtela bych|shanim|koukam po|rad bych|rada bych|hledam|potrebuji|potrebuju|chci|mate|ukaz mi|ukazte mi|poradte mi|nejakou|nejaky|nejake|nejak|nejakeho)\b[\s,:!?]*)+")
+
+def lexical_query(query):
+    """Retry only a known request opening, never discard arbitrary modifiers."""
+    alternative=REQUEST_OPENING.sub("",query).strip()
+    if alternative and alternative!=query and d.intent(alternative)["categories"]:
+        return alternative
+    return query
+
 def normalize(query):
     s=d.norm(query)
     s=re.sub(r"(?<=\d)\s*(?:centimetr(?:u|y)?|centaky|centaku)\b"," cm",s)
     s=re.sub(r"(?<=\d)\s*(?:milimetr(?:u|y)?)\b"," mm",s)
     s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],SLANG_TYPOS.get(m[0],m[0])),s)
     for pattern,replacement in PHRASES:s=re.sub(pattern,replacement,s)
+    if COLLOQUIAL_BUDGET.search(s) and d.intent(s)["categories"] and not d.intent(s)["part"]:
+        def money(m):
+            n=int(m[2]) if m[2].isdigit() else THOUSANDS[m[2]]
+            return ("pod" if m[1]=="pod" else "do")+" "+str(n*1000)+" kc"
+        s=COLLOQUIAL_BUDGET.sub(money,s)
+    s=re.sub(r"\bvel\.?\s+(?=(?:xxxl|xxl|2xl|3xl|xl|xs|s|m|l)\b)","velikost ",s)
     # A finite local vocabulary for the context surrounding explicit units.
     if MEASUREMENT.search(s) or re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo|ovbod)\s+(?:[a-z]+\s+)?"+NUMBER+r"\b",s):
         def label_typo(m):
