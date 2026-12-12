@@ -58,3 +58,27 @@ class PreparedCatalogueTests(unittest.TestCase):
         self.assertTrue(ids)
         self.assertLess(len(ids),len(self.rows))
         self.assertFalse(self.prepared.normal_candidates(set(),set(),["zx999999"]))
+
+    def test_broad_price_fast_path_exact_count_and_order(self):
+        for q,kw in [
+            ("helma",{}),("helma do 9000 Kč",{}),
+            ("helma pod 3500 Kč",{}),("helma pod 3500 Kč",{"budget":3000}),
+            ("helma pod 3500 Kč",{"budget":3500}),
+            ("helma do 100 Kč",{}),("helma",{"category":"modular"}),
+            ("helma",{"budget":0}),("helma",{"stock":True}),
+            ("helma",{"sort":"price_desc"}),("zimní bunda",{}),
+            ("helma velikost M",{}),("helma",{"real_only":True})]:
+            with self.subTest(q=q,kw=kw):self.compare(q,**kw)
+    def test_broad_price_boundaries_unknown_price_and_source_order(self):
+        rows=[d.product("x"+str(i),"Helma","Test","modular",p,kind=k)
+              for i,(p,k) in enumerate([(None,"public_demo"),(0,"synthetic_demo"),(100,"public_demo"),(100,"owner_upload"),(100,"synthetic_demo"),(101,"public_demo")])]
+        snapshot=d.PreparedCatalogue(rows)
+        for q in ["helma","helma do 100 Kč","helma pod 100 Kč"]:
+            a=d.search(q,rows=rows);b=d.search(q,prepared=snapshot)
+            self.assertEqual({k:v for k,v in a.items() if k!="elapsed_ms"},{k:v for k,v in b.items() if k!="elapsed_ms"},q)
+    def test_missing_model_skips_contextual_scan(self):
+        with patch("discovery.contextual_name_score",side_effect=AssertionError("impossible numeric match")):
+            r=d.search("velmor zx999999",prepared=self.prepared)
+            self.assertFalse(r["results"])
+        self.assertFalse(self.prepared.contextual_candidates({"velmor"},set(),["zx999999"]))
+        self.assertTrue(self.prepared.contextual_candidates({"ls2"},set(),["ff902","socp"]))
