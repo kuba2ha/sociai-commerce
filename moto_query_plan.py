@@ -6,7 +6,6 @@ not inferred product properties. Never send this plan to a model automatically.
 import re
 import moto_domain as domain
 import discovery as d
-import ai_search
 
 # Explicit descriptive modifiers before the product head. Do not remove them
 # from retrieval. Used only to recognize the subject in a diagnostic plan.
@@ -34,7 +33,7 @@ FEATURES={
  "alarm":r"\b(?:alarm\w*)\b",
 }
 MATERIALS={
- "leather":r"\b(?:koz\w*|kuze|kuzi)\b",
+ "leather":r"\b(?:kozen\w*|kuze|kuzi)\b",
  "textile":r"\b(?:textil\w*|latkov\w*)\b",
  "carbon":r"\b(?:karbon\w*|carbon\w*)\b",
  "aramid":r"\b(?:kevlar\w*|aramid\w*)\b",
@@ -107,6 +106,9 @@ def analyze(query):
     riding=[name for name,pattern in RIDING.items() if re.search(pattern,s)]
     specs={name:[m[0] for m in re.finditer(pattern,s)] for name,pattern in SPECIFICATIONS.items()}
     specs={k:v for k,v in specs.items() if v}
+    # Ambiguous number patterns remain candidates, not authoritative fields.
+    if topic!="chain":specs.pop("chain_pitch",None)
+    if topic not in ("tyres","tubes"):specs.pop("tyre_size",None)
     needs=[(name,list(topics)) for name,pattern,topics in NEEDS if re.search(pattern,s)]
     # Price candidates are diagnostic, not authorization to filter or broaden.
     # Retain exact spans; no reinterpretation of numeric codes as prices.
