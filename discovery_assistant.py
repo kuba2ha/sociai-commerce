@@ -99,6 +99,13 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         state.update(pending='',item='',part='',part_budget=None,part_strict=False)
         return response(state,question='Myslíte '+domain.BY_ID[recognized[0]][4][0]+'? Upřesněte původní dotaz.',message='Typ zboží není jednoznačný; bez ověření nenabídneme náhradní díl.',domain_candidate=recognized[0],ai_available=False,engine='domain_clarify')
     topic=domain.preview_action(query)
+    if not recognized:
+        # A leading modifier or an explicit shopping clause can identify a
+        # missing product type without confusing incidental product mentions.
+        import moto_query_plan as planner
+        subject,method=planner.explicit_subject(query)
+        if subject and method in ('modified_head','request_clause') and domain.BY_ID[subject][2]=='missing':
+            topic=subject
     if topic:
         state.update(pending='',item='',part='',part_budget=None,part_strict=False)
         return response(state,message=domain.unsupported_message(topic),domain_topic=topic,ai_available=False,engine='domain_missing')
