@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Measured synthetic 170k: 80/81, serial first p95 55.8 ms, four workers p95 210.9 ms/69 req/s (gate not met), eight workers p95 463.6 ms. Preserve numeric anchors in contextual fallback and use pre-sorted category price lists for exact count/top-24 simple relevance queries. Add memory reporting and regression tests; rerun pending.
 - Measured inverted 50k: 80/81, first p95 10.0 ms, four/eight workers p95 63.4/67.7 ms, four-worker throughput 306.2 req/s, zero first/repeat differences and sampled parity 14/14. CI 208/208 both OS. Advance to 170k synthetic prepared-only benchmark; no engine changes.
 - Measured prepared 50k: 80/81, first p95 191.8 ms, repeat 192.1 ms, sampled parity 14/14; four/eight workers p95 948.5/1573.2 ms. Add prepared title/description/numeric inverted postings and indexed model suggestions; keep final scoring and fallback. Rerun 50k before 170k; memory and live latency pending.
 - Measured prepared 10k: 74/75 checks, zero full-response differences, p95 46.3 ms serial, 214.1 ms at four workers, 111 req/s. Add separate 50k prepared-only diagnostic (optional 170k), first/repeated passes and four/eight workers, extra budget/code checks and sampled parity; no storefront changes.
