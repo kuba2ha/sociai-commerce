@@ -195,6 +195,7 @@ class PreparedCatalogue:
         self.title_index={}
         self.description_index={}
         self.numeric_index={}
+        self.category_price={}
         for i,(r,b) in enumerate(zip(self.rows,brands)):
             if b:
                 self.aliases.add(b)
@@ -204,6 +205,8 @@ class PreparedCatalogue:
                 for n in range(1,len(parts)+1):
                     self.by_brand.setdefault(' '.join(parts[:n]),set()).add(i)
             self.by_category.setdefault(r['category'],set()).add(i)
+            priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
+            self.category_price.setdefault((r['category'],priority),[]).append((r['price'] is None,r['price'] or 0,r['sku'],i))
             fields=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
             self.fields.append(fields)
             for token in set(fields[0]):
@@ -219,6 +222,7 @@ class PreparedCatalogue:
             # Suggestions historically exclude SKU from their title.
             ts,_,_=text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])
             self.codes.update(t for t in ts if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t))
+        for entries in self.category_price.values():entries.sort()
         self.title_keys=sorted(self.title_index)
         self.description_keys=sorted(self.description_index)
         self.code_keys=sorted(self.codes)
@@ -251,6 +255,32 @@ class PreparedCatalogue:
             if not ids:return []
         if brands or cats:ids.intersection_update(self.candidates(brands,cats))
         return sorted(ids)
+    def contextual_candidates(self,brands,cats,words):
+        # Contextual matching requires exact alphanumeric tokens in the title.
+        # The numeric posting is a superset (also covers SKU and aliases).
+        ids=None
+        for word in words:
+            if any(c.isdigit() for c in word):
+                hits=self.numeric_index.get(word,set())
+                ids=set(hits) if ids is None else ids&hits
+                if not ids:return []
+        if ids is None:return self.candidates(brands,cats)
+        ids.intersection_update(self.candidates(brands,cats))
+        return sorted(ids)
+    def broad_price(self,cats,max_price,strict):
+        """Exact count and first 24, with the original relevance tie-break."""
+        count=0;top=[]
+        for cat in cats:
+            for priority in (2,1,0):
+                entries=self.category_price.get((cat,priority),())
+                if max_price is None:end=len(entries)
+                else:
+                    key=lambda entry:float('inf') if entry[0] else entry[1]
+                    end=(bisect.bisect_left if strict else bisect.bisect_right)(entries,max_price,key=key)
+                count+=end
+                top.extend((-priority,*entry) for entry in entries[:min(24,end)])
+        top.sort()
+        return [self.rows[entry[-1]] for entry in top[:24]],count
     def code_prefix(self,prefix):
         i=bisect.bisect_left(self.code_keys,prefix)
         return i<len(self.code_keys) and self.code_keys[i].startswith(prefix)
@@ -364,7 +394,15 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if f['homologation'] and f['homologation'] not in r['homologation']:return False
         if f['size'] and f['size'] not in r['sizes'].split(','):return False
         return True
-    for i in (range(len(items)) if prepared is None else prepared.normal_candidates(brands,cats,f['words'])):
+    # Category-only, price-bounded relevance has constant score and a known
+    # ordering. Use pre-sorted price lists, exact counts, and the same top 24.
+    # All additional filters, advice diversity, and cloud selection retain the
+    # general path; do not make a truncated candidate list their input.
+    fast_total=None
+    fast_rows=None
+    if prepared is not None and cats and not brands and not f['words'] and not real_only and not use_ai and sort=='relevance' and not (f['winter'] or f['glasses'] or f['homologation'] or f['size'] or stock or f['stock']):
+        fast_rows,fast_total=prepared.broad_price(cats,max_price,f['strict_budget'] and max_price==f['max_price'])
+    for i in (() if fast_rows is not None else range(len(items)) if prepared is None else prepared.normal_candidates(brands,cats,f['words'])):
         r=items[i]
         if not eligible(r):continue
         points=score(r,f['words'],prepared.fields[i] if prepared is not None else None)
@@ -378,7 +416,9 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
     if not ranked and prepared is not None and allow_fuzzy:
-        for i in prepared.candidates(brands,cats):
+        candidates=set(prepared.contextual_candidates(brands,cats,f['words']))
+        if compatible:candidates.update(prepared.contextual_candidates(raw_brands,cats,raw_words))
+        for i in sorted(candidates):
             r=items[i]
             if eligible(r):add_approximate(r)
     recovered=False
@@ -389,7 +429,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if len(approximate)==1 or approximate[0][0]>approximate[1][0]:
             ranked=[approximate[0]];recovered=True
     ranked.sort(key=lambda x:(-x[0],-x[1],x[2]['price'] is None,x[2]['price'] or 0,x[2]['sku']))
-    selected=[r for _,_,r in ranked]
+    selected=fast_rows if fast_rows is not None else [r for _,_,r in ranked]
     # Broad outfit queries: surface multiple useful categories before more of the same.
     if f['winter'] and len(cats)>1 and sort=='relevance':
         first=[];rest=[];seen=set()
@@ -399,7 +439,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         selected=first+rest
     if sort=='price_asc':selected.sort(key=lambda r:(r['price'] is None,r['price'] or 0))
     if sort=='price_desc':selected.sort(key=lambda r:(r['price'] is None,-(r['price'] or 0)))
-    total=len(selected);mode='Lokální relevance + filtry'
+    total=fast_total if fast_total is not None else len(selected);mode='Lokální relevance + filtry'
     # Cloud sees a bounded public/synthetic shortlist only. Owner XLSX never sent.
     if use_ai and selected and sort=='relevance':
         import ai_search
