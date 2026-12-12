@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-12. Current development preview: 0.4.0 natural language intelligence; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-12. Current development preview: 0.4.1 motorcycle domain coverage; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -24,3 +24,5 @@ Immediate next step: git status, git --version, gh --version, python --version, 
 0.3.3: synthetic 170k in-process lexical performance gate passed (80/81, p95 8.8 ms, 793 req/s at four workers). Opt-in prepared local search integration and HTTP parity tests; next owner browser acceptance, hybrid and advisor evaluation. Production-scale representative catalogue, sustained HTTP load, vector capacity, real data and UI validation remain open.
 
 0.4.0 first language gate: owner-reported compact 52 cm circumference, Czech slang/typos and shopping phrasing. Recognize dimensions locally, preserve product/price constraints, abstain on ambiguous measurements and never invent fit. Validate on independent customer questions and ingest verified model-specific manufacturer size charts. 0.3 representative hybrid, sustained HTTP and browser validation remain open.
+
+0.4.1: cover gear, protection, helmet accessories, electronics, luggage/accessories, maintenance, parts, vehicles and service. Separate language recognition from product evidence and catalogue gaps. Run generated lexicon + authored assistant audit, gather independent seller-labeled queries and permissioned anonymized search statistics, prioritize verified attribute/size/fitment imports and structured intent. No automatic guesses for missing compatibility.
