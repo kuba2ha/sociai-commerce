@@ -18,6 +18,19 @@ ALIASES={
  "termotriko":"termopradlo","termopradlo":"termopradlo",
  "komunikator":"interkom","komunikatory":"interkom",
 }
+def alias_variants():
+    # Generate only deletion/transposition variants of distinctive slang.
+    # No generic edit-distance guesses across all product names.
+    variants={}
+    for word,canonical in ALIASES.items():
+        if not word.startswith(("blemb","skop","vykl","prekl","integral","otevren","rukavk")) or len(word)<6:continue
+        edits={word[:i]+word[i+1:] for i in range(len(word))}
+        edits.update(word[:i]+word[i+1]+word[i]+word[i+2:] for i in range(len(word)-1))
+        for edit in edits:
+            if len(edit)>=5 and edit not in ALIASES:variants.setdefault(edit,set()).add(canonical)
+    return {k:next(iter(v)) for k,v in variants.items() if len(v)==1}
+
+SLANG_TYPOS=alias_variants()
 # Only phrases that preserve the stated need, not a new product property.
 PHRASES=[
  (r"\b(?:je|byva) mi kosa\b","je mi zima"),
@@ -53,12 +66,12 @@ OPENING=re.compile(r"^(?:(?:dobry den|ahoj|cau|zdar|hele|prosim|potreboval bych|
 
 def normalize(query):
     s=d.norm(query)
-    s=re.sub(r"(?<=\d)\s*(?:centimetr(?:u|y)?|centimetru|centaky|centaku|centaku)\b"," cm",s)
+    s=re.sub(r"(?<=\d)\s*(?:centimetr(?:u|y)?|centaky|centaku)\b"," cm",s)
     s=re.sub(r"(?<=\d)\s*(?:milimetr(?:u|y)?)\b"," mm",s)
-    s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],m[0]),s)
+    s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],SLANG_TYPOS.get(m[0],m[0])),s)
     for pattern,replacement in PHRASES:s=re.sub(pattern,replacement,s)
     # A finite local vocabulary for the context surrounding explicit units.
-    if re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo|ovbod)\s+(?:[a-z]+\s+)?"+NUMBER+r"\b",s):
+    if MEASUREMENT.search(s) or re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo|ovbod)\s+(?:[a-z]+\s+)?"+NUMBER+r"\b",s):
         def label_typo(m):
             word=m[0]
             if word in TYPO_LABELS or len(word)<4:return word
