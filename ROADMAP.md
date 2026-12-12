@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-12. Current development preview: 0.4.2 structured motorcycle query analysis; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-12. Current development preview: 0.4.3 evidence-gated recovery; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -28,3 +28,5 @@ Immediate next step: git status, git --version, gh --version, python --version, 
 0.4.1: cover gear, protection, helmet accessories, electronics, luggage/accessories, maintenance, parts, vehicles and service. Separate language recognition from product evidence and catalogue gaps. Run generated lexicon + authored assistant audit, gather independent seller-labeled queries and permissioned anonymized search statistics, prioritize verified attribute/size/fitment imports and structured intent. No automatic guesses for missing compatibility.
 
 0.4.2: expanded domain taxonomy, typed diagnostic signals, guarded missing-topic recognition and regression checks. Next audit 143 actual assistant probes, independent seller-judged queries and authorized catalogue evidence; enforce all hard constraints before recommending, add confidence-aware clarification and measure zero-result rate separately. No production readiness until representative data and pilot acceptance.
+
+0.4.3: fix wrong crash-protection substitution, add bounded evidence recovery for selected natural-language queries, report actual offline outcomes in CI. Next gate: representative authorized catalog and independent seller-reviewed queries; do not treat empty data-gap responses as successful product retrieval. No production rollout.
