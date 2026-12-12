@@ -80,3 +80,11 @@ class MotoQueryPlanTests(unittest.TestCase):
         self.assertEqual(domain.recovery_query("motobtoy do 3000 kc"),"boty do 3000 kc")
         self.assertEqual(domain.recovery_query("ls2 ff909"),"ls2 ff909")
         self.assertEqual(domain.recovery_query("vzduhcovy filtr mt07"),"vzduhcovy filtr mt07")
+
+    def test_plate_holder_followups_do_not_substitute_mounts(self):
+        r=assistant.assist("Držák SPZ")
+        self.assertEqual(r["context"]["pending"],"model")
+        r=assistant.assist("MT07",r["context"])
+        self.assertEqual(r["context"]["pending"],"year")
+        r=assistant.assist("2020",r["context"])
+        self.assertEqual([x["sku"] for x in r["results"]],["SUP-motopoint-140.7108N"])
