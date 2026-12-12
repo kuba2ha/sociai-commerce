@@ -55,3 +55,14 @@ class MotoRecoveryTests(unittest.TestCase):
                 r=assistant.assist(q)
                 self.assertEqual(r.get("domain_topic"),topic,r)
                 self.assertFalse(r["results"])
+
+    def test_full_offline_audit_runs(self):
+        import io
+        import contextlib
+        import moto_domain_audit as audit
+        with contextlib.redirect_stdout(io.StringIO()):
+            counts=audit.preview_probes()
+        print("Offline 143-query outcomes:",dict(sorted(counts.items())),flush=True)
+        self.assertEqual(sum(counts.values()),len(audit.PROBES))
+        self.assertEqual(counts.get("review_wrong_or_unverified_category",0),0)
+        self.assertGreater(counts.get("category_candidates",0),7)
