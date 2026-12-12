@@ -13,7 +13,7 @@ MODELS={
  'cb500f':{'label':'Honda CB500F','years':[2019,2020,2021,2022,2023]},
 }
 MODEL_RE={'mt07':r'\b(?:yamaha\s+)?mt[\s-]*0?7\b','cb500f':r'\b(?:honda\s+)?cb[\s-]*500[\s-]*f\b'}
-PARTS={'accessories':'Příslušenství','brakes':'Brzdové destičky','filter':'Olejový filtr','luggage':'Zavazadla','cover':'Plachty','mount':'Držáky'}
+PARTS={'accessories':'Příslušenství','brakes':'Brzdové destičky','filter':'Olejový filtr','luggage':'Zavazadla','cover':'Plachty','mount':'Držáky','plate_holder':'Držáky SPZ'}
 PART_RE={'brakes':r'\b(?:brzdov\w*\s+)?(?:destick\w*|oblozen\w*)\b','filter':r'\b(?:olejov\w*\s+)?filtr\w*\b','luggage':r'\b(?:kufr\w*|brasn\w*|zavazadl\w*|tankvak\w*)\b','cover':r'\bplacht\w*\b','mount':r'\b(?:drzak\w*|padak\w*)\b','accessories':r'\b(?:prislusenstv\w*|doplnk\w*|dil\w*)\b'}
 # Explicit invented records with exact model/year fixture relations. No real part number.
 FIXTURES=[
@@ -138,6 +138,7 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     explicit=matched[0] if matched else ''
     corrected,_=spell.correct(s,(),())
     part=next((k for k,p in PART_RE.items() if re.search(p,corrected)), '')
+    if subject=='plate_holder':part='plate_holder'
     # Do not silently interpret an unsupported motorcycle as the remembered one.
     unknown_brand=bool(re.search(r'\b(?:yamaha|honda|kawasaki|suzuki|ktm|bmw|ducati|triumph|aprilia|husqvarna)\b',s)) and not explicit
     unknown_code=any(not (prefix in {'rok','roku','do','pod','max','od','nad'} or (1900<=int(num)<=2100 and sep.isspace())) for prefix,sep,num in re.findall(r'\b([a-z]{1,5})([\s-]*)(\d{2,4})[a-z]?\b',year_text))
@@ -174,8 +175,8 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         for pattern in MODEL_RE.values():fixture_query=re.sub(pattern,' ',fixture_query)
         rows=fixtures(state['model'],state['year'],state['part'],fixture_query,state['part_budget'],state['part_strict'])
         if not constraint['negative'] and not constraint['strict_weight']:
-            rows=supplier_catalog.public_fitment(state['model'],state['year'],state['part'],state['part_budget'],state['part_strict'])+rows
-        if subject=='plate_holder':rows=[r for r in rows if r.get('fitment_kind')=='supplier_reference']
+            rows=supplier_catalog.public_fitment(state['model'],state['year'],'mount' if state['part']=='plate_holder' else state['part'],state['part_budget'],state['part_strict'])+rows
+        if state['part']=='plate_holder':rows=[r for r in rows if r.get('fitment_kind')=='supplier_reference']
         return response(state,rows,message=('Veřejný dodavatelský údaj a oddělené syntetické vazby. Před nákupem ověřte variantu; nejde o nabídku MotoVšem.' if any(r.get('fitment_kind')=='supplier_reference' for r in rows) else 'Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.') if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
     # Product sizing: no body data is sent to OpenAI or stored in the returned context.
     item_query=text
