@@ -23,6 +23,33 @@ EXTRA=[
  ("unknown_generated",("unknown","zx999998",None)),
 ]
 
+def report_memory(stage):
+    """Own-process peak resident memory; includes imports and all live snapshots."""
+    import sys
+    try:
+        if sys.platform=="win32":
+            import ctypes as c
+            from ctypes import wintypes as w
+            class Counters(c.Structure):
+                _fields_=[("cb",w.DWORD),("PageFaultCount",w.DWORD)]+[(k,c.c_size_t) for k in ("PeakWorkingSetSize","WorkingSetSize","QuotaPeakPagedPoolUsage","QuotaPagedPoolUsage","QuotaPeakNonPagedPoolUsage","QuotaNonPagedPoolUsage","PagefileUsage","PeakPagefileUsage")]
+            kernel=c.WinDLL("kernel32",use_last_error=True)
+            kernel.GetCurrentProcess.restype=w.HANDLE
+            psapi=c.WinDLL("psapi",use_last_error=True)
+            get=psapi.GetProcessMemoryInfo
+            get.argtypes=[w.HANDLE,c.POINTER(Counters),w.DWORD]
+            get.restype=w.BOOL
+            counters=Counters()
+            counters.cb=c.sizeof(counters)
+            if not get(kernel.GetCurrentProcess(),c.byref(counters),counters.cb):raise OSError("Working set unavailable")
+            peak=counters.PeakWorkingSetSize/1048576
+            print(f"Memory {stage}: working set {counters.WorkingSetSize/1048576:.1f} MiB; peak {peak:.1f} MiB",flush=True)
+        else:
+            import resource
+            peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/(1048576 if sys.platform=="darwin" else 1024)
+            print(f"Memory {stage}: peak RSS {peak:.1f} MiB",flush=True)
+    except (OSError,AttributeError,ImportError):
+        print(f"Memory {stage}: unavailable",flush=True)
+
 def workload(rows):
     cases=scale.cases(rows)+EXTRA
     random.Random(20261212).shuffle(cases)
@@ -73,12 +100,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size",type=int,choices=(10000,50000,170000),default=50000)
     args=parser.parse_args()
+    report_memory("before corpus")
     t=time.perf_counter()
     rows=scale.make_corpus(args.size)
     print("Generated records:",len(rows),"in",round(time.perf_counter()-t,2),"s",flush=True)
     t=time.perf_counter()
     prepared=d.PreparedCatalogue(rows)
     print("Prepared snapshot build seconds:",round(time.perf_counter()-t,2),flush=True)
+    report_memory("after snapshot")
     cases=workload(rows)
     print("Queries:",len(cases),"; spelling cache first pass cleared",flush=True)
     first,first_res=first_pass(prepared,cases)
@@ -96,5 +125,6 @@ def main():
             differences.append(case[1])
     print("Full response parity against unprepared subset:",len(subset)-len(differences),"/",len(subset),flush=True)
     for q in differences:print("  DIFFERENT:",q,flush=True)
-    print("No API/browser, vector/LLM, RAM or production capacity measurement. Parallel timings exclude executor queue delay. First pass is cache-cleared spelling only. Parity is sampled; generated corpus has limited vocabulary and repeated structure.",flush=True)
+    report_memory("after parity")
+    print("Memory is for this process only, including benchmark data and caches, not a deployment estimate. No API/browser, vector/LLM or production capacity measurement. Parallel timings exclude executor queue delay. First pass is cache-cleared spelling only. Parity is sampled; generated corpus has limited vocabulary and repeated structure.",flush=True)
 if __name__=="__main__":main()
