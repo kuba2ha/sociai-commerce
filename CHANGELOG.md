@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Measured 10k lexical audit: current rules 74/75, p95 1365.8 ms; raw Typesense 58/75, p95 62.6 ms, two unknown-code checks failed. Add explicit prepared catalogue snapshot with precomputed vocabulary and candidate indexes, preserve shared validation/scoring; audit full response parity and concurrent timings. Storefront not switched; actual 10k parity/performance pending.
 - Add isolated lexical scale audit at 555 and 10,000 records, original name/constraint regression queries and generated model lookups, raw Typesense serial/four-worker timings and temporary collection cleanup. No storefront changes or vectors; live scale results and earlier clarification browser acceptance remain pending.
 - Guarded semantic owner audit: 185 tests passed, new cases 7/15 advice checks, 14/15 other abstentions, one wrong accepted, p95 165.5 ms. Do not enable automatic semantic recommendations. Add opt-in semantic clarification with cached local prototypes, clickable generic search choices, unchanged existing matches and explicit no-transfer notice; live browser verification pending.
 - Owner rerun: 180 tests; 59/60 name hit@5, 5/5 checks, first-pass advice 1/15, p95 46.4 ms. BGE-M3 intent 14/15 advice and 4/10 other, p95 156.3 ms. Add isolated guarded semantic diagnostic with provisional thresholds and 30 new cases; no storefront changes. Guarded quality and latency pending.
