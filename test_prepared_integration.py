@@ -10,12 +10,16 @@ import discovery_assistant as assistant
 import hybrid_preview as preview
 
 class PreparedIntegrationTests(unittest.TestCase):
+    def enter_patch(self,manager):
+        value=manager.start()
+        self.addCleanup(manager.stop)
+        return value
     def setUp(self):
         self.rows=tuple(preview.public_rows())
-        self.enterContext(patch.object(d,"_prepared_source",None))
-        self.enterContext(patch.object(d,"_prepared_snapshot",None))
-        self.catalogue=self.enterContext(patch.object(d,"catalogue",return_value=self.rows))
-        self.enterContext(patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"0","SOCIAI_SEMANTIC_SUGGESTIONS":"0"}))
+        self.enter_patch(patch.object(d,"_prepared_source",None))
+        self.enter_patch(patch.object(d,"_prepared_snapshot",None))
+        self.catalogue=self.enter_patch(patch.object(d,"catalogue",return_value=self.rows))
+        self.enter_patch(patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"0","SOCIAI_SEMANTIC_SUGGESTIONS":"0"}))
     def test_reuse_and_refresh(self):
         self.assertFalse(d.status()["prepared_ready"])
         old=d.search("ls2 ff902")
