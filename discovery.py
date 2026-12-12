@@ -121,8 +121,9 @@ def text_fields(name,brand,pn,sku,description):
     aliases += [m[1] for m in re.finditer(r'\b([a-z]{2,12})\d+[a-z0-9]*\b',title)]
     return tuple(tokens+aliases),frozenset(re.findall(r'[a-z0-9]+',norm(description))),title
 
-def score(r,words):
-    ts,desc,title=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
+def score(r,words,fields=None):
+    if not words:return 0
+    ts,desc,title=fields if fields is not None else text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
     title_set=set(ts)
     points=0
     for w in words:
@@ -175,10 +176,52 @@ def matches_brand(row,brands):
     b=norm(row['brand'])
     return any(b==x or b.startswith(x+' ') for x in brands)
 
-def model_suggestions(query,items):
+class PreparedCatalogue:
+    """Explicit snapshot for repeated local searches, rebuilt on catalogue change.
+    No global identity cache and no cross-tenant state. Treat rows as read-only.
+    """
+    def __init__(self,rows):
+        self.rows=tuple(dict(r) for r in rows)
+        names=[norm(r['name']) for r in self.rows]
+        brands=[norm(r['brand']) for r in self.rows]
+        self.vocab=discovery_spell.vocabulary(tuple(sorted(set(names))),tuple(sorted(set(brands))))
+        self.known_words=discovery_spell.TERMS|{w for n in names for w in re.findall(r'[a-z]+',n)}
+        self.aliases=set()
+        self.by_brand={}
+        self.by_category={}
+        self.known=set()
+        self.codes=set()
+        self.fields=[]
+        for i,(r,b) in enumerate(zip(self.rows,brands)):
+            if b:
+                self.aliases.add(b)
+                if b.endswith(' helmets'):self.aliases.add(b.split()[0])
+                # matches_brand accepts the exact brand or a space-separated prefix.
+                parts=b.split()
+                for n in range(1,len(parts)+1):
+                    self.by_brand.setdefault(' '.join(parts[:n]),set()).add(i)
+            self.by_category.setdefault(r['category'],set()).add(i)
+            fields=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
+            self.fields.append(fields)
+            self.known.update(t for t in fields[0] if re.fullmatch(r'[a-z]+\d+[a-z0-9]*',t))
+            # Suggestions historically exclude SKU from their title.
+            ts,_,_=text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])
+            self.codes.update(t for t in ts if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t))
+    def brands(self,words):
+        return self.aliases.intersection(words)
+    def candidates(self,brands,cats):
+        ids=None
+        if brands:
+            ids=set().union(*(self.by_brand.get(b,set()) for b in brands))
+        if cats:
+            cat_ids=set().union(*(self.by_category.get(c,set()) for c in cats))
+            ids=cat_ids if ids is None else ids&cat_ids
+        return range(len(self.rows)) if ids is None else sorted(ids)
+
+def model_suggestions(query,items,prepared=None):
     """Offer explicit completions; never return a guessed model as an exact hit."""
     q=norm(query)
-    codes={t for r in items for t in text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])[0] if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t)}
+    codes=prepared.codes if prepared is not None else {t for r in items for t in text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])[0] if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t)}
     # Accept both joined and separated letter/digit spellings.
     q=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if any(t.startswith(m[1]+m[2]) for t in codes) else m[0],q)
     unknown=[m for m in re.finditer(r'\b[a-z]{2,12}\d+[a-z0-9]*\b',q) if m[0] not in codes]
@@ -194,7 +237,7 @@ def model_suggestions(query,items):
         # Check the completed query against existing filters and catalogue,
         # without asking the search function recursively for more suggestions.
         f=intent(proposed)
-        brands=brand_constraints(f['words'],items)
+        brands=prepared.brands(f['words']) if prepared is not None else brand_constraints(f['words'],items)
         words=[w for w in f['words'] if w not in brands]
         if any((not brands or matches_brand(r,brands)) and score(r,words) is not None
             and (not f['categories'] or r['category'] in f['categories'])
@@ -202,7 +245,7 @@ def model_suggestions(query,items):
             and (not f['winter'] or r['winter']) and (not f['glasses'] or r['glasses'])
             and (not f['homologation'] or f['homologation'] in r['homologation'])
             and (not f['size'] or f['size'] in r['sizes'].split(','))
-            and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in items):
+            and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in (items if prepared is None else (items[i] for i in prepared.candidates(brands,set(f['categories']))))):
             found.append(proposed)
         if len(found)==3:break
     return found
@@ -217,19 +260,21 @@ def local_advice(f,items):
     if set(f['categories']) & HELMETS:return 'Výběr můžeš zúžit podle rozpočtu, typu přilby a velikosti. U helmy je nejdůležitější správné usazení.'
     return ''
 
-def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None,real_only=False):
+def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sort='relevance',rows=None,real_only=False,prepared=None):
     if not isinstance(query,str) or not 1<=len(query.strip())<=500:raise ValueError('Dotaz musí mít 1–500 znaků.')
     if category and category not in LABELS:raise ValueError('Neznámá kategorie.')
     if vehicle and vehicle not in BIKES:raise ValueError('Neznámý demo motocykl.')
     if budget is not None:
         if type(budget) not in (int,float) or not 0<=budget<=1000000:raise ValueError('Neplatný rozpočet.')
-    t=time.perf_counter();items=list(catalogue() if rows is None else rows)
-    corrected,corrections=discovery_spell.correct(norm(query),[norm(r['name']) for r in items],[norm(r['brand']) for r in items])
+    t=time.perf_counter()
+    if prepared is not None and rows is not None:raise ValueError('Choose rows or prepared catalogue, not both')
+    items=prepared.rows if prepared is not None else list(catalogue() if rows is None else rows)
+    corrected,corrections=discovery_spell.correct_prepared(norm(query),prepared.vocab) if prepared is not None else discovery_spell.correct(norm(query),[norm(r['name']) for r in items],[norm(r['brand']) for r in items])
     # Join split model names (FF 902 -> FF902) only when that exact model token exists.
-    known={token for r in items for token in text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])[0] if re.fullmatch(r'[a-z]+\d+[a-z0-9]*',token)}
+    known=prepared.known if prepared is not None else {token for r in items for token in text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])[0] if re.fullmatch(r'[a-z]+\d+[a-z0-9]*',token)}
     corrected=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],corrected)
     f=intent(corrected)
-    brands=brand_constraints(f['words'],items)
+    brands=prepared.brands(f['words']) if prepared is not None else brand_constraints(f['words'],items)
     if brands:f['words']=[w for w in f['words'] if w not in brands]
     max_price=min([x for x in (budget,f['max_price']) if x is not None],default=None)
     def answer(results,message,mode='Lokální vyhledávání',total=None):
@@ -245,12 +290,20 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     # incorrectly expand a fragment to a different catalogue word.
     raw_query=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if m[1]+m[2] in known else m[0],norm(query))
     raw_filters=intent(raw_query)
-    raw_brands=brand_constraints(raw_filters['words'],items)
+    raw_brands=prepared.brands(raw_filters['words']) if prepared is not None else brand_constraints(raw_filters['words'],items)
     raw_words=[w for w in raw_filters['words'] if w not in raw_brands]
     compatible=bool(raw_brands and raw_brands==brands and all(raw_filters[k]==f[k] for k in f if k!='words'))
     ranked=[];approximate=[]
-    known_words=discovery_spell.TERMS|{w for r in items for w in re.findall(r'[a-z]+',norm(r['name']))} if brands else set()
-    for r in items:
+    known_words=(prepared.known_words if prepared is not None else discovery_spell.TERMS|{w for r in items for w in re.findall(r'[a-z]+',norm(r['name']))}) if brands else set()
+    deferred=[]
+    allow_fuzzy=bool(brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)))
+    def add_approximate(r):
+        scores=[contextual_name_score(r,f['words'],brands,known_words)]
+        if compatible:scores.append(contextual_name_score(r,raw_words,raw_brands,known_words))
+        fallback=max((x for x in scores if x is not None),default=None)
+        if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
+    for i in (range(len(items)) if prepared is None else prepared.candidates(brands,cats)):
+        r=items[i]
         if real_only and r['source_kind']=='synthetic_demo':continue
         if brands and not matches_brand(r,brands):continue
         if cats and r['category'] not in cats:continue
@@ -261,20 +314,20 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):continue
         if f['homologation'] and f['homologation'] not in r['homologation']:continue
         if f['size'] and f['size'] not in r['sizes'].split(','):continue
-        points=score(r,f['words'])
+        points=score(r,f['words'],prepared.fields[i] if prepared is not None else None)
         if points is None:
             # Only on a failed normal match, within the SAME hard filters.
             # Exclude conversational requests, explicit negative/unknown constraints,
             # and exact words that are already valid global catalogue tokens.
-            if brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)):
-                scores=[contextual_name_score(r,f['words'],brands,known_words)]
-                if compatible:scores.append(contextual_name_score(r,raw_words,raw_brands,known_words))
-                fallback=max((x for x in scores if x is not None),default=None)
-                if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
+            if allow_fuzzy:
+                if prepared is None:add_approximate(r)
+                else:deferred.append(r)
             continue
         if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
+    if not ranked:
+        for r in deferred:add_approximate(r)
     recovered=False
     if not ranked and approximate:
         approximate.sort(key=lambda x:(-x[0],-x[1],x[2]['sku']))
@@ -320,5 +373,5 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':('Přibližná shoda názvu; ověřte model' if recovered else ', '.join(reason) or 'shoda názvu, kategorie nebo parametrů')})
     result=answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)
     if not out and not category and budget is None and not stock and not real_only and not vehicle:
-        result['suggestions']=model_suggestions(corrected,items)
+        result['suggestions']=model_suggestions(corrected,items,prepared)
     return result
