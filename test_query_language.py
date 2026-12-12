@@ -95,3 +95,27 @@ class QueryLanguageTests(unittest.TestCase):
                 self.assertTrue(r["results"])
                 self.assertTrue(all(x["category"]==category for x in r["results"]))
                 self.assertTrue(all(x["price"]<=int(q.split()[-2]) for x in r["results"]))
+
+    def test_colloquial_shopping_openings_and_budget(self):
+        for q,limit,strict in [
+            ("Sháním helmu do tří tisíc",3000,False),
+            ("Máte nějakou integrálku max 3 litry",3000,False),
+            ("Chtěl bych výklápěčku pod 5 litrů",5000,True),
+            ("Čau, ukaž mi rukavky do 2 litrů",2000,False),
+            ("Potřeboval bych helmu do 3000 Kč vel. M",3000,False)]:
+            with self.subTest(q=q):
+                r=a.assist(q)
+                self.assertTrue(r["results"],r)
+                self.assertTrue(all(x["price"] is not None and (x["price"]<limit if strict else x["price"]<=limit) for x in r["results"]))
+                if "vel." in q:self.assertTrue(all("M" in x["sizes"].split(",") for x in r["results"]))
+    def test_circumference_limit_is_not_silently_removed(self):
+        r=a.assist("helma do 52 cm",use_ai=True)
+        self.assertTrue(r["question"])
+        self.assertFalse(r["results"])
+        self.assertFalse(r.get("ai_available"))
+    def test_preserve_unknown_qualifiers(self):
+        self.assertEqual(lang.lexical_query("chci helma karbon do 3000 kc"),"helma karbon do 3000 kc")
+        self.assertEqual(lang.lexical_query("nechci helma bez plexi"),"nechci helma bez plexi")
+        self.assertEqual(lang.normalize("ls2 ff909"),"ls2 ff909")
+        r=a.assist("Sháním helmu z neexistujiciho materialu")
+        self.assertFalse(r["results"])
