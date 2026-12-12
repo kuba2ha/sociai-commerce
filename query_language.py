@@ -44,13 +44,13 @@ PHRASES=[
 ]
 # Correct measurement labels only in a measurement-shaped phrase.
 LABELS={
- "head":("obvod hlavy","hlava","hlavy","hlavu","hlavicka","hlavicky"),
+ "head":("obvod hlavy","obvodu hlavy","obvodem hlavy","hlava","hlavy","hlavu","hlavicka","hlavicky"),
  "chest":("obvod hrudniku","hrudnik","hrudniku","prsa","pres prsa"),
  "waist":("obvod pasu","pas","pasu"),
  "hand":("obvod dlane","dlan","dlane","obvod ruky"),
  "height":("vyska","merim","vysoky","vysoka"),
  "weight":("vaha","vazim","hmotnost"),
- "generic":("obvod","obvodek"),
+ "generic":("obvod","obvodek","obvodu","obvodem"),
 }
 TYPO_LABELS=("obvod","hlavy","hlava","hrudnik","hrudniku","dlane","dlan","vyska","vazim")
 LABEL_PATTERN="|".join(re.escape(x) for x in sorted({x for values in LABELS.values() for x in values},key=lambda x:(-len(x),x)))
@@ -148,7 +148,10 @@ def extract(query,charts,previous=""):
     # if it is not part of an explicit product dimension/limit.
     for m in re.finditer(r"\b("+NUMBER+r")\s*(cm|mm)\b",s):
         if any(m.start()<b and m.end()>a for a,b in spans):continue
-        if LIMIT.search(s[:m.start()]) or re.search(r"\b(?:delka|sirka|tloustka|vyska|rozmer|plexi)\s*$",s[:m.start()]):continue
+        if LIMIT.search(s[:m.start()]):
+            if keys:issue="limit";spans.append(m.span())
+            continue
+        if re.search(r"\b(?:delka|sirka|tloustka|vyska|rozmer|plexi)\s*$",s[:m.start()]):continue
         v=float(m[1].replace(",","."))
         if m[2]=="mm":v/=10
         if 130<=v<=240:store("height",v);spans.append(m.span())
