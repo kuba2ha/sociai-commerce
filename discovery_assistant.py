@@ -198,6 +198,7 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
             candidate=d.search(alternative)
             if candidate['results']:result=candidate
     if not measured:
+        import local_advisor
         import moto_recovery
         recovered=moto_recovery.recover(item_query,result,d.catalogue()) if not result['results'] and not result.get('suggestions') else None
         if recovered is not None:result=recovered
