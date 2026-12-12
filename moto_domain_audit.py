@@ -86,6 +86,74 @@ PROBES=[
  ("delivery","Kdy mi dorazí objednávka"),
  ("returns","Reklamace rozbitého interkomu"),
  ("store","Kde máte nejbližší prodejnu?"),
+ ("mx_gear","Motokrosový dres pro dítě velikost L"),
+ ("vest","Reflexní vesta přes bundu"),
+ ("socks","Moto ponožky na dlouhé výlety"),
+ ("boot_parts","Přezky na boty Sidi"),
+ ("knee_sliders","Kolenní slidery na okruh"),
+ ("neck_brace","Chránič krku na motokros"),
+ ("kid_protection","Dětský krunýř na krosku"),
+ ("earplugs","Špunty do uší na dálnici"),
+ ("helmet_mount","Držák kamery na helmu"),
+ ("helmet_bag","Taška na helmu do kufru"),
+ ("helmet_spares","Mechanismus plexi pro C5"),
+ ("camera","Akční kamera na moto"),
+ ("communication_parts","Mikrofon k interkomu Cardo"),
+ ("tracker","GPS lokátor motorky"),
+ ("lights","LED blinkry s homologací"),
+ ("fuses","Pojistky na motorku"),
+ ("charging","Udržovací nabíječka akumulátoru"),
+ ("soft_luggage","Rolovací vak na sedlo 30 litrů"),
+ ("hard_luggage","Hliníkový kufr na cestování"),
+ ("luggage_parts","Zámek kufru Givi"),
+ ("straps","Kurty na motorku do dodávky"),
+ ("handguards","Blástry na enduro"),
+ ("engine_guard","Kryt pod motor Yamaha MT07"),
+ ("radiator_guard","Mřížka chladiče na CB500F"),
+ ("seat","Snížené sedlo na motorku"),
+ ("pegs","Stupačky spolujezdce"),
+ ("handlebar","Zvýšení řídítek na cestování"),
+ ("grips","Gripy co nekloužou"),
+ ("plate_holder","Držák SPZ na MT07 2020"),
+ ("tank_pads","Tankpad na nádrž"),
+ ("wheel_accessories","Čepičky ventilku"),
+ ("coolant","Chladicí kapalina na motorku"),
+ ("fork_oil","Olej do vidlic 10W"),
+ ("gear_oil","Převodový olej 75W90"),
+ ("grease","Vazelína na ložiska"),
+ ("tools","Momentový klíč na servis"),
+ ("puncture","Sada na opravu pneu na cestu"),
+ ("wash","Šampon na motorku"),
+ ("fuel_filter","Palivový filtr na MT07"),
+ ("gasket","Těsnění pod hlavu"),
+ ("piston","Pístní sada na dvoutakt"),
+ ("cables","Spojkové lanko na MT07"),
+ ("brake_hoses","Pancéřové hadice na CB500F"),
+ ("brake_repair","Opravná sada brzdiče"),
+ ("drive_belt","Řemen variátoru na skútr"),
+ ("fuel_system","Palivové čerpadlo na motorku"),
+ ("electrical_parts","Regulátor dobíjení na Hondu"),
+ ("controls","Řadicí páka na enduro"),
+ ("fairing","Kapoty na motorku"),
+ ("sensors","Senzor ABS na zadní kolo"),
+ ("tubeless","Bezdušová sada na enduro"),
+ ("mousse","Mousse do pneu na závody"),
+ ("gift","Dárkový poukaz pro motorkáře"),
+ ("payment","Platba na splátky"),
+ ("jacket","Hledám textilní bundu s membránou do 7000 Kč"),
+ ("boots","Mám široké chodidlo a potřebuju moto boty"),
+ ("air_filter","Mám MT07 2020 a sháním vzduchový filtr"),
+ ("discs","Hledám přední brzdový kotouč na MT07 2020"),
+ ("lever","Potřebuju náhradní brzdovou páčku"),
+ ("helmet","Měřím obvod hlavy 56 cm a chci helmu"),
+ ("gloves","Na zimu hledám rukavice které nepromoknou"),
+ ("pants","Dámské kalhoty velikost M bez vložky"),
+ ("pinlock","Co dělat když se mi mlží plexi na semaforu"),
+ ("intercom","Chci si povídat se spolujezdcem bez kabelu"),
+ ("tyres","Jak vybrat pneu na mokrou silnici 120/70 ZR17"),
+ ("back_protector","Chci lehký páteřák level 2"),
+ ("rainwear","Potřebuji něco přes kombinézu když začne pršet"),
+
 ]
 OPENINGS=("","shanim ","prosim ","mate ","chtel bych ","potrebuju ")
 def generated():
@@ -116,7 +184,7 @@ GEAR_CATS={
  "pants":{"pants"},"gloves":{"gloves"},"boots":{"boots"},"base":{"base"},
  "thermal":{"base"},"neck":{"neck"},"balaclava":{"neck"},"intercom":{"intercom"}
 }
-PART_CATS={"luggage":{"luggage"},"cover":{"cover"},"oil_filter":{"filter"},"brakes":{"brakes"}}
+PART_CATS={"luggage":{"luggage"},"cover":{"cover"},"oil_filter":{"filter"},"brakes":{"brakes"},"plate_holder":{"mount"}}
 def preview_probes():
     """Run actual assistant first pass on public/synthetic demo only.
     Outcomes separate safe abstention from candidate coverage. Category-only
@@ -148,6 +216,17 @@ def preview_probes():
     print("Assistant outcome counts:",dict(sorted(counts.items())))
     print("Category candidates do NOT establish fulfillment of every query qualifier; review product evidence and data availability separately.")
 
+def structured_probes():
+    import moto_query_plan as planner
+    count=0
+    print("\nStructured subject diagnostic (explicit head / modifiers / request clause)")
+    for expected,q in PROBES:
+        p=planner.analyze(q)
+        count+=int(p["topic"]==expected)
+        if p["topic"]!=expected:print("SUBJECT MISS:",q,"expected",expected,"recognized",p["topic"],"need candidates",p["needs"])
+    print("Structured explicit subject matches:",count,"/",len(PROBES))
+    print("Features, material, riding and specifications are extracted as signals; not verified product attributes.")
+
 def main():
     print("Topics:",len(domain.TOPICS),"families:",len({t[1] for t in domain.TOPICS}))
     print("Exact aliases:",len(domain.EXACT),"unambiguous generated typo aliases:",len(domain.VARIANTS))
@@ -160,6 +239,7 @@ def main():
     print("\nCatalogue capability map (existing path does not mean full coverage):")
     for topic,family,state,canonical,aliases in domain.TOPICS:
         print(f"{family:18} {topic:22} {state:9} {aliases[0]}")
+    structured_probes()
     preview_probes()
     print("Generated variants are built from the same vocabulary and do not measure independent Czech comprehension. Authored probes are category-only; not product relevance, fitment or advice. No traffic logs, live AI calls or browser timing.")
 if __name__=="__main__":main()
