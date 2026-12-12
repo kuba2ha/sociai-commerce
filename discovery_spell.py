@@ -64,7 +64,10 @@ def corrected_word(word,words,brands):
     return best[2]
 
 def correct(query,names,brands):
-    words,brand_words=vocabulary(tuple(sorted(set(names))),tuple(sorted(set(brands))))
+    return correct_prepared(query,vocabulary(tuple(sorted(set(names))),tuple(sorted(set(brands)))))
+
+def correct_prepared(query,vocab):
+    words,brand_words=vocab
     corrections=[]
     def repl(m):
         w=m[0]
