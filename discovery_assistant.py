@@ -5,6 +5,7 @@ import re
 import discovery as d
 import discovery_spell as spell
 import supplier_catalog
+import query_language as language
 
 MODELS={
  'mt07':{'label':'Yamaha MT-07','years':[2018,2019,2020,2021,2022,2023,2024]},
@@ -84,14 +85,28 @@ def fixtures(model,year,part,query,budget=None,strict=False):
 
 def assist(query,state=None,clear_vehicle=False,use_ai=False):
     if not isinstance(query,str) or len(query)>500:raise ValueError('Dotaz musí mít nejvýše 500 znaků.')
-    s=d.norm(query);state=clean_state(state)
+    s=language.normalize(query);state=clean_state(state)
     if clear_vehicle:state=clean_state({})
     if not s:return response(state,message='')
     if s in ('zmenit motorku','vybrat motorku','moje motorka'):
         state.update(pending='model',model='',year=None,part='',item='')
         return response(state,question='Jakou máte motorku?',options=[x['label'] for x in MODELS.values()],message='V prezentaci jsou dostupné dva testovací modely.')
     # Refuse unsupported additional hard constraints instead of returning misleading fixtures.
-    measured,text=extract_measurements(s)
+    previous=state['item'] if state['pending']=='measurement' else ''
+    measured,text,measurement_issue=language.extract(s,DEMO_CHARTS,previous)
+    if measurement_issue:
+        state.update(pending='',item='')
+        return response(state,question='Upřesněte prosím jeden rozměr a jeho jednotku.',message='Například helma, obvod hlavy 52 cm. Velikost bez údajů výrobce nebudeme hádat.',sizing=True,ai_available=False)
+    if not measured and previous and re.fullmatch(r'\d{2,3}(?:[.,]\d+)?',s):
+        keys=language.category_keys(previous,DEMO_CHARTS)
+        if len(keys)==1:
+            v=float(s.replace(',','.'))
+            if 10<=v<=250:measured[next(iter(keys))]=v;text=previous
+    if not measured:
+        bare=re.fullmatch(r'((?:vyklopna |integralni |otevrena )?(?:helma|prilba))\s+(\d{2})',s)
+        if bare:
+            state.update(pending='',item=bare[1])
+            return response(state,question='Myslíte obvod hlavy v centimetrech, nebo označení modelu?',options=[bare[1]+' obvod hlavy '+bare[2]+' cm'],sizing=True,ai_available=False)
     matched=[m for m,p in MODEL_RE.items() if re.search(p,s)]
     # Exclude currency amounts before model-year resolution.
     year_text=re.sub(r'\b(?:do|pod|max|maximalne|od|nad)\s*\d+(?:[.,]\d+)?(?:\s*(?:kc|czk|tisic\w*|k))?',' ',s)
@@ -140,24 +155,11 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         return response(state,rows,message=('Veřejný dodavatelský údaj a oddělené syntetické vazby. Před nákupem ověřte variantu; nejde o nabídku MotoVšem.' if any(r.get('fitment_kind')=='supplier_reference' for r in rows) else 'Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.') if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
     # Product sizing: no body data is sent to OpenAI or stored in the returned context.
     item_query=text
-    # Unlabelled height/weight: ask for the relevant circumference instead of guessing.
-    if not measured:
-        h=re.search(r'\b(1[3-9]\d|2[0-4]\d)\s*cm\b',item_query)
-        w=re.search(r'\b(\d{2,3})\s*kg\b',item_query)
-        # Exclude product weight requirements such as "helma do 2 kg".
-        if not re.search(r'\b(?:do|pod|max|maximalne)\s*\d+(?:[.,]\d+)?\s*(?:cm|kg)\b',item_query):
-            if h:measured['height']=float(h[1]);item_query=item_query.replace(h[0],' ')
-            if w and 25<=int(w[1])<=250:measured['weight']=float(w[1]);item_query=item_query.replace(w[0],' ')
     item_query=' '.join(item_query.split())
-    if measured and (not item_query or item_query in ('mam','ja','a','moje rozmery','rozmery')):item_query=state['item']
-    if state['pending']=='measurement' and not measured:
-        m=re.fullmatch(r'(\d{2,3}(?:[.,]\d+)?)\s*cm',s)
-        if m and state['item']:
-            cats=d.intent(state['item'])['categories']
-            keys={DEMO_CHARTS[c][0] for c in cats if c in DEMO_CHARTS}
-            if len(keys)==1:measured[next(iter(keys))]=float(m[1].replace(',','.'));item_query=state['item']
+    if measured and (not item_query or item_query in ('mam','ja','a','moje rozmery','rozmery')):item_query=previous
     if measured and not item_query:
-        return response(state,question='Na jaký typ výbavy chcete poradit velikost?',options=['Helma','Bunda','Rukavice'],message='Uveďte typ výbavy společně s obvodem v cm.')
+        state.update(pending='',item='')
+        return response(state,question='Na jaký typ výbavy chcete poradit velikost?',options=['Helma','Bunda','Rukavice'],message='Uveďte typ výbavy společně s obvodem v cm.',sizing=True,ai_available=False)
     if not item_query:return response(state,question='Co hledáte?')
     result=d.search(item_query)
     if not measured:
@@ -194,7 +196,10 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
             return response(state,question=question,message='Výška a váha samy nestačí pro přesný výběr velikosti.')
         # Put synthetic size demonstrations first, clearly separated from real products.
         items.sort(key=lambda r:not bool(r.get('suggested_size')))
-        return response(state,items[:24],message='Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.',sizing=True,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+        confirmed_demo=any(r.get('suggested_size') for r in items)
+        msg=('Ukázka velikostí podle fiktivní tabulky. Pro skutečný nákup potřebujeme tabulku konkrétního výrobce a správné vyzkoušení.' if confirmed_demo else 'Rozměr jsme rozpoznali. Zobrazené produkty odpovídají ostatním podmínkám, ale pro uvedený obvod nemáme ověřenou velikost. Před nákupem ověřte tabulku konkrétního výrobce a vyzkoušení.')
+        if not items:msg='Rozměr jsme rozpoznali, ale ve vzorku nemáme produkt odpovídající ostatním podmínkám. Velikost nelze potvrdit.'
+        return response(state,items[:24],message=msg,sizing=True,ai_available=False,**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
     for r in items:r['cart_allowed']=r.get('cart_allowed',True) and r['price'] is not None and (r['stock'] is None or r['stock']>0)
     options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
