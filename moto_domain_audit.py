@@ -110,6 +110,44 @@ def evaluate(cases):
         groups[group][0]+=int(ok);groups[group][1]+=1
         if not ok:failures.append((group,expected,q,actual))
     return groups,failures
+GEAR_CATS={
+ "helmet":{"modular","integral","open"},"modular":{"modular"},
+ "integral":{"integral"},"open":{"open"},"jacket":{"jacket"},
+ "pants":{"pants"},"gloves":{"gloves"},"boots":{"boots"},"base":{"base"},
+ "thermal":{"base"},"neck":{"neck"},"balaclava":{"neck"},"intercom":{"intercom"}
+}
+PART_CATS={"luggage":{"luggage"},"cover":{"cover"},"oil_filter":{"filter"},"brakes":{"brakes"}}
+def preview_probes():
+    """Run actual assistant first pass on public/synthetic demo only.
+    Outcomes separate safe abstention from candidate coverage. Category-only
+    scoring never establishes that material, size, fitment or advice is correct.
+    """
+    import discovery_assistant as assistant
+    import local_advisor as advisor
+    from unittest.mock import patch
+    flags={"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_SMART_ROUTING":"1",
+           "SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"1",
+           "SOCIAI_SEMANTIC_SUGGESTIONS":"0"}
+    rows=tuple(advisor.public_rows())
+    counts=defaultdict(int)
+    print("\nActual first-pass assistant probes (offline public/synthetic catalogue)")
+    with patch.dict("os.environ",flags),patch("discovery.catalogue",return_value=rows),patch("local_advisor.public_rows",return_value=rows),patch("hybrid_lab.request",side_effect=AssertionError("unexpected external call")) as service:
+        for expected,q in PROBES:
+            r=assistant.assist(q,use_ai=False)
+            found={p["category"] for p in r["results"]}
+            allowed=GEAR_CATS.get(expected,PART_CATS.get(expected,set()))
+            if r.get("domain_topic")==expected and not found:status="recognized_data_missing"
+            elif r.get("domain_candidate")==expected and not found:status="clarify_candidate"
+            elif found and allowed and found<=allowed:status="category_candidates"
+            elif found:status="review_wrong_or_unverified_category"
+            elif r.get("question"):status="clarification"
+            else:status="no_candidates"
+            counts[status]+=1
+            print(f"{status:38} {expected:20} {q} | {', '.join(sorted(found)) or '-'}")
+        print("External service calls attempted:",service.call_count)
+    print("Assistant outcome counts:",dict(sorted(counts.items())))
+    print("Category candidates do NOT establish fulfillment of every query qualifier; review product evidence and data availability separately.")
+
 def main():
     print("Topics:",len(domain.TOPICS),"families:",len({t[1] for t in domain.TOPICS}))
     print("Exact aliases:",len(domain.EXACT),"unambiguous generated typo aliases:",len(domain.VARIANTS))
@@ -122,5 +160,6 @@ def main():
     print("\nCatalogue capability map (existing path does not mean full coverage):")
     for topic,family,state,canonical,aliases in domain.TOPICS:
         print(f"{family:18} {topic:22} {state:9} {aliases[0]}")
-    print("Generated variants are built from the same vocabulary and do not measure independent Czech comprehension. Authored probes are category-only; not product relevance, fitment or advice. No actual product search, traffic logs, AI calls or browser timing.")
+    preview_probes()
+    print("Generated variants are built from the same vocabulary and do not measure independent Czech comprehension. Authored probes are category-only; not product relevance, fitment or advice. No traffic logs, live AI calls or browser timing.")
 if __name__=="__main__":main()
