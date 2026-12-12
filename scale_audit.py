@@ -35,7 +35,7 @@ COLORS=("černá","šedá","červená","modrá","bílá")
 
 def make_corpus(size,base=None):
     rows=list(preview.public_rows() if base is None else base)
-    if size<len(rows) or size>10000:raise ValueError("This first scale experiment supports base size through 10000")
+    if size<len(rows) or size>170000:raise ValueError("Synthetic corpus supports base size through 170000")
     cats=tuple(LINES)
     for i in range(size-len(rows)):
         cat=cats[i%len(cats)]
