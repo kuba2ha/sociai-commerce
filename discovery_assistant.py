@@ -109,6 +109,13 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
             topic=subject
     if topic:
         state.update(pending='',item='',part='',part_budget=None,part_strict=False)
+        import structured_assortment as assortment
+        if assortment.enabled():
+            try:matches=assortment.preview(topic,s)
+            except (OSError,ValueError):
+                return response(state,message='Rozšířený lokální katalog nelze načíst. Zkontrolujte import.',ai_available=False,engine='structured_error')
+            if matches is not None:
+                return response(state,matches,message='Výsledky z rozšířeného testovacího nebo lokálního katalogu. Kompatibilita, velikostní vhodnost ani živá dostupnost nejsou potvrzeny.' if matches else 'V rozšířeném katalogu není shoda se všemi zadanými parametry.',domain_topic=topic,ai_available=False,engine='structured_catalogue')
         return response(state,message=domain.unsupported_message(topic),domain_topic=topic,ai_available=False,engine='domain_missing')
     # Preserve the remaining qualifiers and numeric tokens when an explicit
     # product-head synonym has a known canonical equivalent.
