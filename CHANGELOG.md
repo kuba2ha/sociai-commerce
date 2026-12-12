@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- Measured inverted 50k: 80/81, first p95 10.0 ms, four/eight workers p95 63.4/67.7 ms, four-worker throughput 306.2 req/s, zero first/repeat differences and sampled parity 14/14. CI 208/208 both OS. Advance to 170k synthetic prepared-only benchmark; no engine changes.
 - Measured prepared 50k: 80/81, first p95 191.8 ms, repeat 192.1 ms, sampled parity 14/14; four/eight workers p95 948.5/1573.2 ms. Add prepared title/description/numeric inverted postings and indexed model suggestions; keep final scoring and fallback. Rerun 50k before 170k; memory and live latency pending.
 - Measured prepared 10k: 74/75 checks, zero full-response differences, p95 46.3 ms serial, 214.1 ms at four workers, 111 req/s. Add separate 50k prepared-only diagnostic (optional 170k), first/repeated passes and four/eight workers, extra budget/code checks and sampled parity; no storefront changes.
 - Measured 10k lexical audit: current rules 74/75, p95 1365.8 ms; raw Typesense 58/75, p95 62.6 ms, two unknown-code checks failed. Add explicit prepared catalogue snapshot with precomputed vocabulary and candidate indexes, preserve shared validation/scoring; audit full response parity and concurrent timings. Storefront not switched; actual 10k parity/performance pending.
