@@ -19,7 +19,6 @@ RULES=(
  (r"(?:na zimu hledam rukavice ktere nepromoknou|zimni rukavice do deste|zimni nepromokave rukavice)",{"gloves"},("winter","rain")),
  (r"(?:zebou me ruce na dalnici,? co na ne|mrznou mi ruce pri jizde|zebou me prsty na motorce)",{"gloves"},("winter",)),
  (r"integralni helma\s+s\s+pripravou\s+na\s+bryle",{"integral"},("glasses",)),
- (r"(?:otevrena helma|otevrenou helmu)\s+na\s+skutr",{"open"},()),
 )
 CLARIFY=(
  (r"(?:co delat kdyz se mi mlzi plexi na semaforu|mlzi se mi hledi v helme,? potrebuju vlozku|mlzi se mi plexi v helme)", "Jaký přesný model přilby máte? Proti mlžení existují různé možnosti; kompatibilitu vložky musíme ověřit."),
