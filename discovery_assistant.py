@@ -99,6 +99,7 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         state.update(pending='',item='',part='',part_budget=None,part_strict=False)
         return response(state,question='Myslíte '+domain.BY_ID[recognized[0]][4][0]+'? Upřesněte původní dotaz.',message='Typ zboží není jednoznačný; bez ověření nenabídneme náhradní díl.',domain_candidate=recognized[0],ai_available=False,engine='domain_clarify')
     topic=domain.preview_action(query)
+    subject=recognized[0] if recognized else None
     if not recognized:
         # A leading modifier or an explicit shopping clause can identify a
         # missing product type without confusing incidental product mentions.
@@ -140,12 +141,13 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     # Do not silently interpret an unsupported motorcycle as the remembered one.
     unknown_brand=bool(re.search(r'\b(?:yamaha|honda|kawasaki|suzuki|ktm|bmw|ducati|triumph|aprilia|husqvarna)\b',s)) and not explicit
     unknown_code=any(not (prefix in {'rok','roku','do','pod','max','od','nad'} or (1900<=int(num)<=2100 and sep.isspace())) for prefix,sep,num in re.findall(r'\b([a-z]{1,5})([\s-]*)(\d{2,4})[a-z]?\b',year_text))
-    if unknown_brand or (part and unknown_code and not explicit):
+    gear_request=bool(subject and domain.BY_ID[subject][1]=='gear')
+    if not gear_request and (unknown_brand or (part and unknown_code and not explicit)):
         # Do not keep an unrelated remembered bike after an explicit unsupported model.
         state.update(model='',year=None,pending='model',part=part,item='',part_budget=None,part_strict=False)
         return response(state,question='Pro zadanou motorku zatím nemáme ověřená katalogová data. Vyberte jiný model nebo upřesněte požadavek.',options=[x['label'] for x in MODELS.values()])
     year_reply=state['pending']=='year' and bool(re.fullmatch(r'(?:rok\s+)?(?:19\d{2}|20\d{2}|2100)',s))
-    if explicit or part or year_reply:
+    if not gear_request and (explicit or part or year_reply):
         if explicit and explicit!=state['model']:
             state.update(model=explicit,year=None)
         if explicit and not part:part=state['part'] if state['pending'] in ('model','year') else 'accessories'
@@ -173,6 +175,7 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         rows=fixtures(state['model'],state['year'],state['part'],fixture_query,state['part_budget'],state['part_strict'])
         if not constraint['negative'] and not constraint['strict_weight']:
             rows=supplier_catalog.public_fitment(state['model'],state['year'],state['part'],state['part_budget'],state['part_strict'])+rows
+        if subject=='plate_holder':rows=[r for r in rows if r.get('fitment_kind')=='supplier_reference']
         return response(state,rows,message=('Veřejný dodavatelský údaj a oddělené syntetické vazby. Před nákupem ověřte variantu; nejde o nabídku MotoVšem.' if any(r.get('fitment_kind')=='supplier_reference' for r in rows) else 'Pouze fiktivní testovací vazby. Skutečná kompatibilita není potvrzena.') if rows else 'Pro tuto kombinaci není ve vzorku testovací vazba. Skutečné díly nelze doporučit.',options=['Brzdové destičky','Příslušenství','Olejový filtr','Zavazadla'],demo_fitment=True)
     # Product sizing: no body data is sent to OpenAI or stored in the returned context.
     item_query=text
@@ -185,6 +188,11 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     result=d.search(item_query)
     if not result['results'] and not result.get('suggestions') and not measured:
         alternative=language.lexical_query(item_query)
+        if alternative!=item_query:
+            candidate=d.search(alternative)
+            if candidate['results']:result=candidate
+    if not result['results'] and not result.get('suggestions') and not measured:
+        alternative=domain.recovery_query(item_query)
         if alternative!=item_query:
             candidate=d.search(alternative)
             if candidate['results']:result=candidate
