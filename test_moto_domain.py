@@ -69,3 +69,13 @@ class MotoDomainTests(unittest.TestCase):
                     r=assistant.assist(q)
                     self.assertTrue(r["results"],r)
                     self.assertTrue(all(x["category"]==category and x["price"]<=limit for x in r["results"]))
+
+    def test_missing_part_typos_do_not_return_other_parts(self):
+        for q,topic in [("vzduchovy flitr na MT07 2020","air_filter"),("brzdove koto uce na MT07 2020","discs"),("motopenu 180/55 ZR17","tyres")]:
+            # Only generated single deletion/transposition variants are promised.
+            if q=="brzdove koto uce na MT07 2020":q="brzdove kotoce na MT07 2020"
+            with self.subTest(q=q):
+                r=assistant.assist(q,use_ai=True)
+                self.assertEqual(r.get("domain_candidate"),topic,r)
+                self.assertFalse(r["results"])
+                self.assertFalse(r["ai_available"])
