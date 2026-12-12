@@ -16,7 +16,7 @@ TOPICS=(
  ("open","gear","existing","otevrena helma",("otevrena helma","otevrenka","jet helma")),
  ("mx_helmet","gear","missing","",("motokrosova helma","mx helma","enduro helma","crossova prilba")),
  ("jacket","gear","existing","bunda",("moto bunda","bunda","bundicka")),
- ("pants","gear","existing","kalhoty",("moto kalhoty","kalhoty","kalhotky na moto")),
+ ("pants","gear","existing","kalhoty",("moto kalhoty","kalhoty","motorkarske kalhoty")),
  ("jeans","gear","missing","",("moto dziny","kevlarove rifle","motorkarske dziny","moto jeans","moto rifle")),
  ("gloves","gear","existing","rukavice",("rukavice","rukavky","rukavicky")),
  ("boots","gear","existing","boty",("moto boty","boty","motoboty","motorkarske boty")),
@@ -70,7 +70,7 @@ TOPICS=(
  ("tyres","parts","missing","",("pneumatiky","motopneu","pneu na motorku","gumy na moto","zadni pneu","predni pneu")),
  ("tubes","parts","missing","",("duse do pneu","moto duse","duse")),
  ("lever","parts","missing","",("brzdova packa","spojkova packa","packy na motorku")),
- ("bike","vehicle","missing","",("nova motorka","ojety motocykl","motorka na a2","skutr do mesta","motocykl")),
+ ("bike","vehicle","missing","",("nova motorka","ojety motocykl","motorka na a2","skutr do mesta","novy motocykl")),
  ("delivery","service","missing","",("doprava","doruceni objednavky","stav zasilky","kdy dorazi")),
  ("returns","service","missing","",("vraceni zbozi","reklamace","vymena velikosti","vratit objednavku")),
  ("store","service","missing","",("oteviraci doba","nejblizsi prodejna","kontakt na prodejnu")),
@@ -115,6 +115,21 @@ def recognize(query):
         return VARIANTS[typo[0]],typo[0],head[typo.end():].strip(),True
     if match:return EXACT[match[0]],match[0],head[match.end():].strip(),False
     return None
+
+# Only truly equivalent forms are rewritten; broad synonyms and attributes
+# remain as typed. The rest of the query is never removed.
+EQUIVALENTS={
+ "integrala":"integralni helma","fullface":"integralni helma",
+ "jet helma":"otevrena helma","bundicka":"bunda",
+ "motorkarske kalhoty":"kalhoty","motoboty":"boty","motorkarske boty":"boty",
+ "podhelmovka":"kukla","tunel na krk":"nakrcnik",
+ "intercom":"interkom","handsfree na moto":"interkom",
+ "brzdove desky":"brzdove desticky","desky na brzdy":"brzdove desticky",
+}
+def equivalent_query(query):
+    match=recognize(query)
+    if not match or match[3] or match[1] not in EQUIVALENTS:return query
+    return (EQUIVALENTS[match[1]]+" "+match[2]).strip()
 
 def preview_action(query):
     """Only explicit unsupported product heads are intercepted.
