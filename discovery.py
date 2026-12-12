@@ -1,5 +1,5 @@
 """Local Discovery presentation catalogue. Never use as real inventory."""
-import csv, re, functools, time, bisect
+import csv, re, functools, time, bisect, os, threading
 from pathlib import Path
 import app as core
 import commerce2
@@ -80,10 +80,36 @@ def _load(stamp,supplier_stamp):
     return tuple(discovery_photos.decorate(r) for r in public_sample()+synthetic()+owner_rows()+list(supplied.values()))
 def catalogue():
     return _load(XLSX.stat().st_mtime_ns if XLSX.is_file() else -1,supplier_catalog.stamp())
+_prepared_lock=threading.Lock()
+_prepared_source=None
+_prepared_snapshot=None
+
+def prepared_enabled():
+    return os.environ.get("SOCIAI_PREPARED_SEARCH")=="1"
+
+def current_prepared():
+    """Only reuse the same catalogue generation returned by the existing loader.
+    Never serve an older snapshot after a failed rebuild. Explicit test/import
+    rows are not routed through this shared local-demo cache.
+    """
+    global _prepared_source,_prepared_snapshot
+    with _prepared_lock:
+        rows=catalogue()
+        if rows is _prepared_source and _prepared_snapshot is not None:
+            return rows,_prepared_snapshot
+        _prepared_source=_prepared_snapshot=None
+        try:
+            snapshot=PreparedCatalogue(rows)
+        except Exception:
+            # Existing rules remain available on a preparation failure.
+            return rows,None
+        _prepared_source,_prepared_snapshot=rows,snapshot
+        return rows,snapshot
+
 def status():
     import ai_search
     rows=catalogue()
-    return {'total':len(rows),'owner':sum(r['source_kind']=='owner_upload' for r in rows),'public':sum(r['source_kind']=='public_demo' for r in rows),'synthetic':sum(r['source_kind']=='synthetic_demo' for r in rows),'ai_configured':ai_search.configured(),'categories':LABELS,'vehicles':BIKES}
+    return {'total':len(rows),'owner':sum(r['source_kind']=='owner_upload' for r in rows),'public':sum(r['source_kind']=='public_demo' for r in rows),'synthetic':sum(r['source_kind']=='synthetic_demo' for r in rows),'ai_configured':ai_search.configured(),'prepared_enabled':prepared_enabled(),'prepared_ready':prepared_enabled() and rows is _prepared_source and _prepared_snapshot is not None,'categories':LABELS,'vehicles':BIKES}
 
 def intent(q):
     import ai_search
@@ -349,6 +375,8 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if type(budget) not in (int,float) or not 0<=budget<=1000000:raise ValueError('Neplatný rozpočet.')
     t=time.perf_counter()
     if prepared is not None and rows is not None:raise ValueError('Choose rows or prepared catalogue, not both')
+    if prepared is None and rows is None and prepared_enabled():
+        rows,prepared=current_prepared()
     items=prepared.rows if prepared is not None else list(catalogue() if rows is None else rows)
     corrected,corrections=discovery_spell.correct_prepared(norm(query),prepared.vocab) if prepared is not None else discovery_spell.correct(norm(query),[norm(r['name']) for r in items],[norm(r['brand']) for r in items])
     # Join split model names (FF 902 -> FF902) only when that exact model token exists.
