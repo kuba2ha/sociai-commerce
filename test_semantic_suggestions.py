@@ -41,7 +41,7 @@ class SemanticSuggestionTests(unittest.TestCase):
             model.assert_not_called()
     def test_assistant_confirmation(self):
         with patch.dict("os.environ",self.flags),patch("discovery.catalogue",return_value=self.rows),patch("semantic_suggestions.predict",return_value=("cold",.75,.09,"rain")):
-            r=assistant.assist("Na motorce je mi kosa, poraďte výbavu",use_ai=True)
+            r=assistant.assist("Na motorce se necítím komfortně, co si mám vzít?",use_ai=True)
             self.assertFalse(r["results"])
             self.assertEqual(r["question"],"Myslíte některou z těchto potřeb?")
             for key,query in s.CHOICES.items():
