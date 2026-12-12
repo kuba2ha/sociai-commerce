@@ -77,6 +77,7 @@ def lexical_query(query):
 
 def normalize(query):
     s=d.norm(query)
+    s=re.sub(r"\bmerim\s+(?=obvod(?:em|u)?\s+hlavy\b)","",s)
     s=re.sub(r"(?<=\d)\s*(?:centimetr(?:u|y)?|centaky|centaku)\b"," cm",s)
     s=re.sub(r"(?<=\d)\s*(?:milimetr(?:u|y)?)\b"," mm",s)
     s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],SLANG_TYPOS.get(m[0],m[0])),s)
@@ -166,6 +167,8 @@ def extract(query,charts,previous=""):
         if 25<=v<=250 and keys:store("weight",v);spans.append(m.span())
     for a,b in sorted(spans,reverse=True):s=s[:a]+" "+s[b:]
     if spans:
+        s=OPENING.sub("",s.strip())
+        s=re.sub(r"^a\s+(?=(?:chci|hledam|shanim|potrebuji|potrebuju)\b)","",s.strip())
         s=OPENING.sub("",s.strip())
         s=re.sub(r"\b(?:mam|ma|je|cca|asi|obvod)\b"," ",s)
         s=re.sub(r"\s+(?:a|na|pro)\s*$"," ",s)
