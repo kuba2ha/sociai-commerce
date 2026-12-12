@@ -162,6 +162,11 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         return response(state,question='Na jaký typ výbavy chcete poradit velikost?',options=['Helma','Bunda','Rukavice'],message='Uveďte typ výbavy společně s obvodem v cm.',sizing=True,ai_available=False)
     if not item_query:return response(state,question='Co hledáte?')
     result=d.search(item_query)
+    if not result['results'] and not result.get('suggestions') and not measured:
+        alternative=language.lexical_query(item_query)
+        if alternative!=item_query:
+            candidate=d.search(alternative)
+            if candidate['results']:result=candidate
     if not measured:
         import hybrid_preview
         import local_advisor, smart_search
