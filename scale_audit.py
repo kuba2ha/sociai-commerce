@@ -148,22 +148,38 @@ def run_size(rows,key,parallel=False):
         # One untimed warmup per path. Includes Python query parsing, candidate
         # scan and result decoration on rules; raw index + loopback + ID lookup
         # on Typesense. Neither path invokes embeddings or LLM.
+        start=time.perf_counter()
+        prepared=d.PreparedCatalogue(rows)
+        print("Prepared local catalogue build seconds:",round(time.perf_counter()-start,2),flush=True)
         modes={"current_rules":lambda c:d.search(c[1],rows=rows),
+               "prepared_rules":lambda c:d.search(c[1],prepared=prepared),
                "typesense_lexical":lambda c:indexed(name,c,lookup,key)}
+        baseline={}
+        mismatches=[]
         for label,fn in modes.items():
             fn(workload[0][1])
             records=[]
             for g,c in workload:
-                ms,ok=timed(fn,c)
+                t=time.perf_counter()
+                response=fn(c)
+                ms=(time.perf_counter()-t)*1000
+                ok=audit.score(c,response)
                 records.append((g,c[1],ms,ok))
+                if label in ("current_rules","prepared_rules"):
+                    comparable={k:v for k,v in response.items() if k!="elapsed_ms"}
+                    if label=="current_rules":baseline[c[1]]=comparable
+                    elif comparable!=baseline[c[1]]:mismatches.append(c[1])
             report(label,records)
+        print("Prepared vs current rules full response mismatches:",len(mismatches),flush=True)
+        for q in mismatches:print("  DIFFERENT:",q,flush=True)
         if parallel:
-            fn=modes["typesense_lexical"]
-            start=time.perf_counter()
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                results=list(executor.map(lambda c:timed(fn,c),[c for _,c in workload]*2))
-            seconds=time.perf_counter()-start
-            print(f"Typesense 4 concurrent workers: {len(results)} requests; {sum(ok for ms,ok in results)} checks passed; {len(results)/seconds:.1f} requests/s; p95 {audit.percentile95([ms for ms,ok in results]):.1f} ms",flush=True)
+            for label in ("prepared_rules","typesense_lexical"):
+                fn=modes[label]
+                start=time.perf_counter()
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+                    results=list(executor.map(lambda c:timed(fn,c),[c for _,c in workload]*2))
+                seconds=time.perf_counter()-start
+                print(f"{label} 4 concurrent workers: {len(results)} requests; {sum(ok for ms,ok in results)} checks passed; {len(results)/seconds:.1f} requests/s; p95 {audit.percentile95([ms for ms,ok in results]):.1f} ms",flush=True)
     print("Temporary index test finished:",len(rows),flush=True)
 
 def main():
