@@ -53,10 +53,12 @@ OPENING=re.compile(r"^(?:(?:dobry den|ahoj|cau|zdar|hele|prosim|potreboval bych|
 
 def normalize(query):
     s=d.norm(query)
+    s=re.sub(r"(?<=\d)\s*(?:centimetr(?:u|y)?|centimetru|centaky|centaku|centaku)\b"," cm",s)
+    s=re.sub(r"(?<=\d)\s*(?:milimetr(?:u|y)?)\b"," mm",s)
     s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],m[0]),s)
     for pattern,replacement in PHRASES:s=re.sub(pattern,replacement,s)
     # A finite local vocabulary for the context surrounding explicit units.
-    if re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo)\s+"+NUMBER+r"\b",s):
+    if re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo|ovbod)\s+(?:[a-z]+\s+)?"+NUMBER+r"\b",s):
         def label_typo(m):
             word=m[0]
             if word in TYPO_LABELS or len(word)<4:return word
@@ -118,7 +120,7 @@ def extract(query,charts,previous=""):
         if 130<=v<=240:store("height",v);spans.append(m.span())
         elif len(keys)==1 and 10<=v<=125:
             store(next(iter(keys)),v);spans.append(m.span())
-        elif BODY_CONTEXT.search(s) or keys:
+        else:
             issue="ambiguous";spans.append(m.span())
     # Weight is recognized only for human-sized values, never helmet weight.
     for m in re.finditer(r"\b("+NUMBER+r")\s*kg\b",s):
