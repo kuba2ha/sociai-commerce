@@ -12,7 +12,7 @@ import supplier_catalog
 ROOT=Path(__file__).resolve().parent
 SAMPLE=ROOT/"samples"/"structured_assortment.jsonl"
 LOCAL=ROOT/"data"/"demo-source"/"structured_assortment.jsonl"
-FIELDS={"sku","topic","name","brand","price","stock","sizes","specs","source","url"}
+FIELDS={"sku","topic","name","brand","price","stock","sizes","specs","source","url","heads"}
 SPEC_KEYS={"material","gender","season","construction","level","viscosity","oil_standard","fluid","tyre_size","chain_pitch","volume_l","heating","membrane","ventilation"}
 # Explicit, finite grammar. Unknown residual text is never silently discarded.
 LIMIT=re.compile(r"^(do|pod|max|maximalne)\s+(\d+(?:[.,]\d+)?)\s*(?:kc|czk|korun)\b")
@@ -48,6 +48,8 @@ def load(path,demo=False):
                     if not isinstance(x.get(k),str) or not x[k].strip():raise ValueError("missing "+k)
                 topic=x["topic"]
                 if topic not in domain.BY_ID or domain.BY_ID[topic][2]!="missing" or domain.BY_ID[topic][1] in ("service","vehicle"):raise ValueError("unsupported topic")
+                heads=x.get("heads")
+                if not isinstance(heads,list) or not heads or any(not isinstance(v,str) or domain.EXACT.get(d.norm(v))!=topic for v in heads):raise ValueError("invalid product-head aliases")
                 sku=("DEMO-STRUCT-" if demo else "LOCAL-STRUCT-")+x["sku"]
                 if sku in seen:raise ValueError("duplicate SKU")
                 seen.add(sku)
@@ -62,7 +64,7 @@ def load(path,demo=False):
                 url=supplier_catalog.valid_url(x.get("url",""))
                 if demo and url:raise ValueError("demo cannot link to real product")
                 label=domain.BY_ID[topic][4][0]
-                r=d.product(sku,x["name"]+(" (DEMO)" if demo else ""),x["brand"],topic,price,stock,"Fiktivní testovací údaje." if demo else "Lokální autorizovaný import.","synthetic_demo" if demo else "owner_upload",category_label=label,sizes=",".join(sizes),url=url,cart_allowed=False,image_kind="missing",attribute_source=x["source"],structured_specs=dict(specs))
+                r=d.product(sku,x["name"]+(" (DEMO)" if demo else ""),x["brand"],topic,price,stock,"Fiktivní testovací údaje." if demo else "Lokální autorizovaný import.","synthetic_demo" if demo else "owner_upload",category_label=label,sizes=",".join(sizes),url=url,cart_allowed=False,image_kind="missing",attribute_source=x["source"],structured_specs=dict(specs),structured_heads=tuple(d.norm(v) for v in heads))
                 rows.append(r)
             except (TypeError,ValueError,AttributeError) as e:
                 raise ValueError(f"{path.name}: row {i}: {e}") from e
@@ -73,7 +75,7 @@ def stamp(path):
     except FileNotFoundError:return None
 @lru_cache(maxsize=2)
 def cached(sample_stamp,local_stamp):
-    return load(SAMPLE,True)+load(LOCAL)
+    return load(LOCAL) if local_stamp is not None else load(SAMPLE,True)
 def rows():return cached(stamp(SAMPLE),stamp(LOCAL))
 def parse(topic,tail):
     tail=tail.strip().rstrip(".?!")
@@ -105,7 +107,7 @@ def search(topic,query,records):
     if f is None:return None
     matches=[]
     for row in records:
-        if row["category"]!=topic:continue
+        if row["category"]!=topic or hit[1] not in row["structured_heads"]:continue
         p=row["price"]
         if f["price"] is not None and (p is None or p>f["price"] or f["strict"] and p==f["price"]):continue
         if f["size"] and f["size"] not in row["sizes"].upper().split(","):continue
