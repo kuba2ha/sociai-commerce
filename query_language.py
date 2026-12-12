@@ -56,16 +56,22 @@ def normalize(query):
     s=re.sub(r"\b[a-z]+\b",lambda m:ALIASES.get(m[0],m[0]),s)
     for pattern,replacement in PHRASES:s=re.sub(pattern,replacement,s)
     # A finite local vocabulary for the context surrounding explicit units.
-    if re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s):
+    if re.search(r"\b"+NUMBER+r"\s*(?:cm|kg|mm)\b",s) or re.search(r"\b(?:obvod|obovd|obvd|obvo|obvdo)\s+"+NUMBER+r"\b",s):
         def label_typo(m):
             word=m[0]
             if word in TYPO_LABELS or len(word)<4:return word
             near=[x for x in TYPO_LABELS if spell.distance(word,x)==1]
             return near[0] if len(near)==1 else word
-        s=re.sub(r"\b[a-z]+\b(?=\s+(?:[a-z]+\s+)?"+NUMBER+r"\s*(?:cm|kg|mm)\b)",label_typo,s)
+        s=re.sub(r"\b[a-z]+\b(?=\s+(?:[a-z]+\s+)?"+NUMBER+r"\b)",label_typo,s)
         # Category spell recovery is limited to the small language dictionary;
         # actual title/model corrections still happen in discovery.search.
-        s,_=spell.correct(s,(),())
+        if not d.intent(s)["categories"]:
+            forms={"helma":"helma","helmu":"helma","prilba":"prilba","prilbu":"prilba","bunda":"bunda","bundu":"bunda","rukavice":"rukavice","kalhoty":"kalhoty"}
+            def category_typo(m):
+                w=m[0]
+                near={canonical for form,canonical in forms.items() if len(w)>=4 and spell.distance(w,form)==1}
+                return next(iter(near)) if len(near)==1 else w
+            s=re.sub(r"\b[a-z]+\b",category_typo,s)
     # Keep conversational forms for advice routing; strip greetings only.
     s=re.sub(r"^(?:(?:dobry den|ahoj|cau|zdar|hele|prosim)\b[\s,:!?]*)+","",s)
     return " ".join(s.split())
@@ -79,6 +85,7 @@ def extract(query,charts,previous=""):
     a body measurement. Bare category+number without a unit is ambiguous.
     """
     s=query; spans=[]; values={}; issue=""
+    if re.search(r"\b"+NUMBER+r"\s*[-–/]\s*"+NUMBER+r"\s*(?:cm|mm)\b",s):return {},"","range"
     keys=category_keys(s,charts)
     if not keys and previous:keys=category_keys(previous,charts)
     def store(key,value):
@@ -89,6 +96,7 @@ def extract(query,charts,previous=""):
         for m in pattern.finditer(s):
             if any(m.start()<b and m.end()>a for a,b in spans):continue
             if LIMIT.search(s[:m.start()]):continue
+            if re.match(r"\s*(?:kc|czk|korun|tisic\w*)\b",s[m.end():]):continue
             key=LABEL_KEY[m["label"]]
             unit=m["unit"] or ("kg" if key=="weight" else "cm")
             if key=="generic":
