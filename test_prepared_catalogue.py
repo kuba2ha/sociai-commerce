@@ -43,3 +43,18 @@ class PreparedCatalogueTests(unittest.TestCase):
         rows[0]["price"]=1
         self.assertNotEqual(p.rows[0]["price"],1)
         with self.assertRaises(ValueError):d.search("helma",rows=rows,prepared=p)
+
+    def test_inverted_candidates_preserve_all_normal_matches(self):
+        for words in [[],["scorp"],["902"],["ff902"],["ff909"],["zx100000"],["zatepl"],["synteticka"],["ls2","scope"],["2020"],["nonexistent"]]:
+            with self.subTest(words=words):
+                expected={i for i,r in enumerate(self.prepared.rows) if d.score(r,words) is not None}
+                self.assertEqual(set(self.prepared.normal_candidates(set(),set(),words)),expected)
+    def test_indexed_model_suggestions_match_reference(self):
+        for q in ["ls2 ff90","ls2 ff 90","ls2 fx902","ls2 ff909","scorpion exo932","velmor zx999999","zx999998"]:
+            with self.subTest(q=q):
+                self.assertEqual(d.model_suggestions(q,self.rows),d.model_suggestions(q,self.prepared.rows,self.prepared))
+    def test_prefix_retrieval_is_selective(self):
+        ids=self.prepared.normal_candidates(set(),set(),["scorp","exo"])
+        self.assertTrue(ids)
+        self.assertLess(len(ids),len(self.rows))
+        self.assertFalse(self.prepared.normal_candidates(set(),set(),["zx999999"]))
