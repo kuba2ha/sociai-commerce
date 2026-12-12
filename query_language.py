@@ -92,7 +92,11 @@ def normalize(query):
     return " ".join(s.split())
 
 def category_keys(query,charts):
-    return {charts[c][0] for c in d.intent(query)["categories"] if c in charts}
+    keys={charts[c][0] for c in d.intent(query)["categories"] if c in charts}
+    # Legacy category parser only adds generic helmets when no other category
+    # matched. For measurement inference, both explicit garment types count.
+    if re.search(r"\b(?:helm\w*|prilb\w*)\b",query):keys.add("head")
+    return keys
 
 def extract(query,charts,previous=""):
     """Return measurements, residual query and a clarification reason.
