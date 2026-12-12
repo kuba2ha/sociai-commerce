@@ -198,6 +198,10 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
             candidate=d.search(alternative)
             if candidate['results']:result=candidate
     if not measured:
+        import moto_recovery
+        recovered=moto_recovery.recover(item_query,result,d.catalogue()) if not result['results'] and not result.get('suggestions') else None
+        if recovered is not None:result=recovered
+    if not measured and recovered is None:
         import hybrid_preview
         import local_advisor, smart_search
         if smart_search.enabled():result=smart_search.resolve(item_query,result,use_ai)
@@ -239,4 +243,4 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     options=result.get('suggestions',[]) if not items else []
     if items and set(result['filters']['categories'])&d.HELMETS:options=['Výklopná helma','Integrální helma','Otevřená helma']
     if items and result['filters']['winter']:options=['Zimní bunda','Termoprádlo','Zimní rukavice']
-    return response(state,items,message=result.get('advice') or result['message'],question=result.get('clarification','Myslíte některý z těchto názvů?') if not items and options else '',options=options,engine=result.get('engine','rules'),ai_available=result.get('ai_available',local_advisor.enabled()),ai_status=result.get('ai_status',''),ai_intent=result.get('ai_intent',''),ai_ms=result.get('ai_ms'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
+    return response(state,items,message=result.get('advice') or result['message'],question=(result.get('clarification') or ('Myslíte některý z těchto názvů?' if options else '')) if not items else '',options=options,engine=result.get('engine','rules'),ai_available=result.get('ai_available',local_advisor.enabled()),ai_status=result.get('ai_status',''),ai_intent=result.get('ai_intent',''),ai_ms=result.get('ai_ms'),**{k:result[k] for k in ('corrections','corrected_query','elapsed_ms')})
