@@ -102,7 +102,7 @@ TOPICS=(
  ("pegs","accessory","missing","",("stupacky","prepakovani","stupacky spolujezdce")),
  ("handlebar","accessory","missing","",("riditka","predstavce riditek","zvyseni riditek","adapter riditek")),
  ("grips","accessory","missing","",("gripy","hefty","rukojeti riditek")),
- ("plate_holder","accessory","missing","",("drzak spz","drzak registracni znacky","kratky drzak spz")),
+ ("plate_holder","accessory","existing","",("drzak spz","drzak registracni znacky","kratky drzak spz")),
  ("tank_pads","accessory","missing","",("tankpad","tank pad","polep nadrze","protiskluzove polepy nadrze")),
  ("wheel_accessories","accessory","missing","",("ventilky","cepicky ventilku","zavazi na kola")),
  ("coolant","maintenance","missing","",("chladici kapalina","nemrznouci smes","antifreeze")),
@@ -185,6 +185,15 @@ def equivalent_query(query):
     match=recognize(query)
     if not match or match[3] or match[1] not in EQUIVALENTS:return query
     return (EQUIVALENTS[match[1]]+" "+match[2]).strip()
+
+def recovery_query(query):
+    """Only a unique generated typo on an existing product head, after no hits."""
+    match=recognize(query)
+    if not match or not match[3]:return query
+    topic,head,tail,_=match
+    _,family,state,canonical,_=BY_ID[topic]
+    if state!="existing" or family not in ("gear","electronics") or not canonical:return query
+    return (canonical+" "+tail).strip()
 
 def preview_action(query):
     """Only explicit unsupported product heads are intercepted.
