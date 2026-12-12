@@ -1,5 +1,5 @@
 """Local Discovery presentation catalogue. Never use as real inventory."""
-import csv, re, functools, time
+import csv, re, functools, time, bisect
 from pathlib import Path
 import app as core
 import commerce2
@@ -192,6 +192,9 @@ class PreparedCatalogue:
         self.known=set()
         self.codes=set()
         self.fields=[]
+        self.title_index={}
+        self.description_index={}
+        self.numeric_index={}
         for i,(r,b) in enumerate(zip(self.rows,brands)):
             if b:
                 self.aliases.add(b)
@@ -203,10 +206,58 @@ class PreparedCatalogue:
             self.by_category.setdefault(r['category'],set()).add(i)
             fields=text_fields(r['name'],r['brand'],r.get('pn',''),r['sku'],r['description'])
             self.fields.append(fields)
+            for token in set(fields[0]):
+                self.title_index.setdefault(token,set()).add(i)
+            for token in fields[1]:
+                self.description_index.setdefault(token,set()).add(i)
+            # Mirror every numeric branch of score(), including split aliases.
+            nums={t for t in fields[0] if any(c.isdigit() for c in t)}
+            nums.update(t for t in re.findall(r'[a-z0-9]+',fields[2].replace('-','')) if any(c.isdigit() for c in t))
+            nums.update(m[1] for t in fields[0] if (m:=re.fullmatch(r'[a-z]+(\d+)',t)))
+            for token in nums:self.numeric_index.setdefault(token,set()).add(i)
             self.known.update(t for t in fields[0] if re.fullmatch(r'[a-z]+\d+[a-z0-9]*',t))
             # Suggestions historically exclude SKU from their title.
             ts,_,_=text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])
             self.codes.update(t for t in ts if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t))
+        self.title_keys=sorted(self.title_index)
+        self.description_keys=sorted(self.description_index)
+        self.code_keys=sorted(self.codes)
+        self.codes_by_digits={}
+        for code in self.codes:
+            self.codes_by_digits.setdefault(tuple(re.findall(r'\d+',code)),set()).add(code)
+    @staticmethod
+    def prefix_keys(keys,prefix):
+        start=bisect.bisect_left(keys,prefix)
+        for i in range(start,len(keys)):
+            if not keys[i].startswith(prefix):break
+            yield keys[i]
+    def word_ids(self,word):
+        if any(c.isdigit() for c in word):
+            return self.numeric_index.get(word,set())
+        ids=set(self.title_index.get(word,()))
+        ids.update(self.description_index.get(word,()))
+        if len(word)>=2:
+            for t in self.prefix_keys(self.title_keys,word):ids.update(self.title_index[t])
+        if len(word)>=4:
+            for t in self.prefix_keys(self.description_keys,word):ids.update(self.description_index[t])
+        return ids
+    def normal_candidates(self,brands,cats,words):
+        if not words:return self.candidates(brands,cats)
+        ids=None
+        # Exact numeric anchors are typically very selective.
+        for word in sorted(set(words),key=lambda w:(not any(c.isdigit() for c in w),-len(w),w)):
+            hits=self.word_ids(word)
+            ids=set(hits) if ids is None else ids&hits
+            if not ids:return []
+        if brands or cats:ids.intersection_update(self.candidates(brands,cats))
+        return sorted(ids)
+    def code_prefix(self,prefix):
+        i=bisect.bisect_left(self.code_keys,prefix)
+        return i<len(self.code_keys) and self.code_keys[i].startswith(prefix)
+    def matching_codes(self,token):
+        matches=set(self.prefix_keys(self.code_keys,token))
+        matches.update(t for t in self.codes_by_digits.get(tuple(re.findall(r'\d+',token)),()) if discovery_spell.distance(t,token)==1)
+        return matches
     def brands(self,words):
         return self.aliases.intersection(words)
     def candidates(self,brands,cats):
@@ -223,14 +274,14 @@ def model_suggestions(query,items,prepared=None):
     q=norm(query)
     codes=prepared.codes if prepared is not None else {t for r in items for t in text_fields(r['name'],r['brand'],r.get('pn',''),'',r['description'])[0] if re.fullmatch(r'[a-z]{2,12}\d+[a-z0-9]*',t)}
     # Accept both joined and separated letter/digit spellings.
-    q=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if any(t.startswith(m[1]+m[2]) for t in codes) else m[0],q)
+    q=re.sub(r'\b([a-z]{2,12})[\s-]+(\d+[a-z0-9]*)\b',lambda m:m[1]+m[2] if (prepared.code_prefix(m[1]+m[2]) if prepared is not None else any(t.startswith(m[1]+m[2]) for t in codes)) else m[0],q)
     unknown=[m for m in re.finditer(r'\b[a-z]{2,12}\d+[a-z0-9]*\b',q) if m[0] not in codes]
     if len(unknown)!=1:return []
     m=unknown[0];token=m[0]
     # Require identical digit runs for a letter-only typo; a prefix can only
     # append missing characters, never change the already typed characters.
     digit_runs=re.findall(r'\d+',token)
-    matches=[t for t in codes if t.startswith(token) or (re.findall(r'\d+',t)==digit_runs and discovery_spell.distance(t,token)==1)]
+    matches=prepared.matching_codes(token) if prepared is not None else [t for t in codes if t.startswith(token) or (re.findall(r'\d+',t)==digit_runs and discovery_spell.distance(t,token)==1)]
     found=[]
     for code in sorted(matches,key=lambda t:(not t.startswith(token),len(t),t)):
         proposed=q[:m.start()]+code+q[m.end():]
@@ -245,7 +296,7 @@ def model_suggestions(query,items,prepared=None):
             and (not f['winter'] or r['winter']) and (not f['glasses'] or r['glasses'])
             and (not f['homologation'] or f['homologation'] in r['homologation'])
             and (not f['size'] or f['size'] in r['sizes'].split(','))
-            and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in (items if prepared is None else (items[i] for i in prepared.candidates(brands,set(f['categories']))))):
+            and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in (items if prepared is None else (items[i] for i in prepared.normal_candidates(brands,set(f['categories']),words)))):
             found.append(proposed)
         if len(found)==3:break
     return found
@@ -295,39 +346,41 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     compatible=bool(raw_brands and raw_brands==brands and all(raw_filters[k]==f[k] for k in f if k!='words'))
     ranked=[];approximate=[]
     known_words=(prepared.known_words if prepared is not None else discovery_spell.TERMS|{w for r in items for w in re.findall(r'[a-z]+',norm(r['name']))}) if brands else set()
-    deferred=[]
     allow_fuzzy=bool(brands and len(f['words'])<=6 and len(norm(query).split())<=7 and not re.search(r'\b(?:co|jak|kdyz|chci|potrebuji|hledam|mam|porad\w*)\b',norm(query)))
     def add_approximate(r):
         scores=[contextual_name_score(r,f['words'],brands,known_words)]
         if compatible:scores.append(contextual_name_score(r,raw_words,raw_brands,known_words))
         fallback=max((x for x in scores if x is not None),default=None)
         if fallback is not None:approximate.append((fallback,{'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']],r))
-    for i in (range(len(items)) if prepared is None else prepared.candidates(brands,cats)):
+    def eligible(r):
+        if real_only and r['source_kind']=='synthetic_demo':return False
+        if brands and not matches_brand(r,brands):return False
+        if cats and r['category'] not in cats:return False
+        if f['winter'] and not r['winter']:return False
+        if f['glasses'] and not r['glasses']:return False
+        if max_price is not None and (r['price'] is None or r['price']>max_price):return False
+        if f['strict_budget'] and r['price'] is not None and r['price']>=f['max_price']:return False
+        if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):return False
+        if f['homologation'] and f['homologation'] not in r['homologation']:return False
+        if f['size'] and f['size'] not in r['sizes'].split(','):return False
+        return True
+    for i in (range(len(items)) if prepared is None else prepared.normal_candidates(brands,cats,f['words'])):
         r=items[i]
-        if real_only and r['source_kind']=='synthetic_demo':continue
-        if brands and not matches_brand(r,brands):continue
-        if cats and r['category'] not in cats:continue
-        if f['winter'] and not r['winter']:continue
-        if f['glasses'] and not r['glasses']:continue
-        if max_price is not None and (r['price'] is None or r['price']>max_price):continue
-        if f['strict_budget'] and r['price'] is not None and r['price']>=f['max_price']:continue
-        if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):continue
-        if f['homologation'] and f['homologation'] not in r['homologation']:continue
-        if f['size'] and f['size'] not in r['sizes'].split(','):continue
+        if not eligible(r):continue
         points=score(r,f['words'],prepared.fields[i] if prepared is not None else None)
         if points is None:
             # Only on a failed normal match, within the SAME hard filters.
             # Exclude conversational requests, explicit negative/unknown constraints,
             # and exact words that are already valid global catalogue tokens.
-            if allow_fuzzy:
-                if prepared is None:add_approximate(r)
-                else:deferred.append(r)
+            if allow_fuzzy and prepared is None:add_approximate(r)
             continue
         if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
-    if not ranked:
-        for r in deferred:add_approximate(r)
+    if not ranked and prepared is not None and allow_fuzzy:
+        for i in prepared.candidates(brands,cats):
+            r=items[i]
+            if eligible(r):add_approximate(r)
     recovered=False
     if not ranked and approximate:
         approximate.sort(key=lambda x:(-x[0],-x[1],x[2]['sku']))
