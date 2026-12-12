@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- 0.4.1: domain map of 64 motorcycle topics/237 aliases; generated typo recognition and 23k+ lexicon scenarios, 76 whole-query and actual assistant probes. Safe explicit missing-category recognition/typo clarification prevents unrelated legacy fitment matches. Selected equivalent product synonyms retain qualifiers. No new actual catalogue data; independent relevance remains pending.
 - Start 0.4.0 language preview after owner sizing miss (helma obvod 52cm): contextual measurement extraction, bounded Czech slang and generated typos, shopping openings, colloquial budgets, safe unverified-size responses and expanded advisory wording. 120 generated sizing variants and additional regression tests; no real manufacturer size claims, index or catalogue changes.
 - Measured synthetic 170k lexical gate passed: 80/81, p95 8.8 ms first/4.6 ms repeat, 793 req/s at four workers, p95 19.3 ms; peak process 1224.2 MiB. Add opt-in prepared local search integration, catalogue-generation refresh, safe fallback and HTTP parity tests. Browser and representative hybrid/advisor validation pending.
 - Measured synthetic 170k: 80/81, serial first p95 55.8 ms, four workers p95 210.9 ms/69 req/s (gate not met), eight workers p95 463.6 ms. Preserve numeric anchors in contextual fallback and use pre-sorted category price lists for exact count/top-24 simple relevance queries. Add memory reporting and regression tests; rerun pending.
