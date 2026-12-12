@@ -6,6 +6,7 @@ import discovery as d
 import discovery_spell as spell
 import supplier_catalog
 import query_language as language
+import moto_domain as domain
 
 MODELS={
  'mt07':{'label':'Yamaha MT-07','years':[2018,2019,2020,2021,2022,2023,2024]},
@@ -91,6 +92,13 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     if s in ('zmenit motorku','vybrat motorku','moje motorka'):
         state.update(pending='model',model='',year=None,part='',item='')
         return response(state,question='Jakou máte motorku?',options=[x['label'] for x in MODELS.values()],message='V prezentaci jsou dostupné dva testovací modely.')
+    topic=domain.preview_action(query)
+    if topic:
+        state.update(pending='',item='',part='',part_budget=None,part_strict=False)
+        return response(state,message=domain.unsupported_message(topic),domain_topic=topic,ai_available=False,engine='domain_missing')
+    # Preserve the remaining qualifiers and numeric tokens when an explicit
+    # product-head synonym has a known canonical equivalent.
+    s=domain.equivalent_query(s)
     # Refuse unsupported additional hard constraints instead of returning misleading fixtures.
     previous=state['item'] if state['pending']=='measurement' else ''
     measured,text,measurement_issue=language.extract(s,DEMO_CHARTS,previous)
