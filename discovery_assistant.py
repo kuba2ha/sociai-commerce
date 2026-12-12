@@ -92,6 +92,12 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
     if s in ('zmenit motorku','vybrat motorku','moje motorka'):
         state.update(pending='model',model='',year=None,part='',item='')
         return response(state,question='Jakou máte motorku?',options=[x['label'] for x in MODELS.values()],message='V prezentaci jsou dostupné dva testovací modely.')
+    recognized=domain.recognize(query)
+    if recognized and recognized[3] and domain.BY_ID[recognized[0]][2]=='missing':
+        # A likely misspelled unsupported product is a clarification, not
+        # permission to return a different part via legacy generic fitment.
+        state.update(pending='',item='',part='',part_budget=None,part_strict=False)
+        return response(state,question='Myslíte '+domain.BY_ID[recognized[0]][4][0]+'? Upřesněte původní dotaz.',message='Typ zboží není jednoznačný; bez ověření nenabídneme náhradní díl.',domain_candidate=recognized[0],ai_available=False,engine='domain_clarify')
     topic=domain.preview_action(query)
     if topic:
         state.update(pending='',item='',part='',part_budget=None,part_strict=False)
