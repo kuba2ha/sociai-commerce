@@ -195,7 +195,7 @@ def preview_probes():
     from unittest.mock import patch
     flags={"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_SMART_ROUTING":"1",
            "SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"1",
-           "SOCIAI_SEMANTIC_SUGGESTIONS":"0"}
+           "SOCIAI_SEMANTIC_SUGGESTIONS":"0","SOCIAI_STRUCTURED_ASSORTMENT":"0"}
     rows=tuple(advisor.public_rows())
     counts=defaultdict(int)
     print("\nActual first-pass assistant probes (offline public/synthetic catalogue)")
