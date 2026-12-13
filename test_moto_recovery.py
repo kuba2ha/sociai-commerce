@@ -9,7 +9,7 @@ class MotoRecoveryTests(unittest.TestCase):
     def setUp(self):
         rows=tuple(advisor.public_rows())
         for manager in (patch("discovery.catalogue",return_value=rows),
-                        patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"1","SOCIAI_SMART_ROUTING":"1","SOCIAI_SEMANTIC_SUGGESTIONS":"0"})):
+                        patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":"1","SOCIAI_HYBRID_PREVIEW":"0","SOCIAI_AI_ADVISOR":"1","SOCIAI_SMART_ROUTING":"1","SOCIAI_SEMANTIC_SUGGESTIONS":"0","SOCIAI_STRUCTURED_ASSORTMENT":"0"})):
             manager.start();self.addCleanup(manager.stop)
     def test_crash_protection_is_not_a_plate_holder(self):
         r=assistant.assist("Padáky na MT-07 2020",use_ai=True)
