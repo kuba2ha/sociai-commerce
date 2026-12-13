@@ -7,6 +7,9 @@ import discovery as d
 import local_advisor as advisor
 
 class MotoDomainTests(unittest.TestCase):
+    def setUp(self):
+        flags=patch.dict('os.environ',{'SOCIAI_STRUCTURED_ASSORTMENT':'0','SOCIAI_HYBRID_PREVIEW':'0','SOCIAI_AI_ADVISOR':'0','SOCIAI_SEMANTIC_SUGGESTIONS':'0'})
+        flags.start();self.addCleanup(flags.stop)
     def test_domain_map_and_generated_cases(self):
         self.assertGreaterEqual(len(m.TOPICS),60)
         self.assertEqual(len(m.BY_ID),len(m.TOPICS))
