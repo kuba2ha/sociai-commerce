@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-12. Current development preview: 0.4.4 structured assortment experiment; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-12. Current development preview: 0.4.5 broad semantic retrieval experiment; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -30,3 +30,5 @@ Immediate next step: git status, git --version, gh --version, python --version, 
 0.4.2: expanded domain taxonomy, typed diagnostic signals, guarded missing-topic recognition and regression checks. Next audit 143 actual assistant probes, independent seller-judged queries and authorized catalogue evidence; enforce all hard constraints before recommending, add confidence-aware clarification and measure zero-result rate separately. No production readiness until representative data and pilot acceptance.
 
 0.4.3: fix wrong crash-protection substitution, add bounded evidence recovery for selected natural-language queries, report actual offline outcomes in CI. Next gate: representative authorized catalog and independent seller-reviewed queries; do not treat empty data-gap responses as successful product retrieval. No production rollout.
+
+0.4.5: stop increasing vocabulary metrics as primary goal. Compare unconstrained semantic candidate recall with existing lexical results, then bounded model ranking, enforce hard constraints before recommendation and require actual catalog evidence. No customer-facing deployment of the experimental diagnostic. Obtain representative authorized catalogue and independent seller judgments before pilot.
