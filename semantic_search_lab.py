@@ -62,6 +62,7 @@ def validate_picks(data,n):
 
 def rerank(query,rows):
     if not rows:return []
+    if len(rows)>16 or any(r['source_kind'] not in ('public_demo','synthetic_demo') for r in rows):raise ValueError('Only bounded public/demo shortlist permitted')
     candidates=[{"index":i,"name":r["name"],"category":r["category"],"description":r.get("description","")[:450],"price_snapshot":r["price"],"sizes":r.get("sizes",""),"synthetic":r["source_kind"]=="synthetic_demo"} for i,r in enumerate(rows)]
     schema={"type":"object","properties":{"picks":{"type":"array","maxItems":5,"items":{"type":"integer","minimum":0,"maximum":len(rows)-1}}},"required":["picks"],"additionalProperties":False}
     payload={"model":advisor.MODEL,"stream":False,"format":schema,"keep_alive":"5m",
