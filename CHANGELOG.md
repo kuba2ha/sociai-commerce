@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- 0.4.5: separate full-sample dense retrieval experiment using existing BGE-M3 index and optional bounded Qwen selection, compare actual candidates with rules. No automatic customer recommendations or storefront changes; strict constraint validation and representative catalogue still required.
 - 0.4.4: opt-in isolated structured assortment with 24 fictional parameter fixtures, exact head/size/price/spec matching and local authorized JSONL replacement; no fitment or live claims. Owner confirmed 247 tests and offline 143-query outcomes from 0.4.3.
 - 0.4.3: owner offline audit 7/143 category candidates, 103 recognized data gaps, 29 empty, 3 clarification, 1 wrong/unverified category. Fix padaky routing, inflected/service aliases and circumference-led wording. Add evidence-gated bounded recovery and clarification, strict budget/evidence regressions and CI offline audit. Actual catalogue and independent relevance still required.
 - 0.4.2: 118 topics, 470 aliases, 7504 generated typo aliases and 47844 lexical scenarios, 143 whole-query probes. Structured diagnostic extracts product subject, usage, needs, features and technical spans; integrate conservative missing-type recognition and typo recovery, avoid gear-to-parts routing and preserve exact plate-holder follow-ups. Actual attribute enforcement and independent customer relevance pending.
