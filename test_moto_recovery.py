@@ -60,8 +60,11 @@ class MotoRecoveryTests(unittest.TestCase):
         import io
         import contextlib
         import moto_domain_audit as audit
-        with contextlib.redirect_stdout(io.StringIO()):
+        # Deliberately simulate the owner running tests from a demo-enabled shell.
+        with patch.dict("os.environ",{"SOCIAI_STRUCTURED_ASSORTMENT":"1"}), contextlib.redirect_stdout(io.StringIO()):
             counts=audit.preview_probes()
+            import os
+            self.assertEqual(os.environ["SOCIAI_STRUCTURED_ASSORTMENT"],"1")
         print("Offline 143-query outcomes:",dict(sorted(counts.items())),flush=True)
         self.assertEqual(sum(counts.values()),len(audit.PROBES))
         self.assertEqual(counts.get("review_wrong_or_unverified_category",0),0)
