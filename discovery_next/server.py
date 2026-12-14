@@ -11,7 +11,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import DATA, VERSION
+from . import VERSION, knowledge
 from .search import Index
 
 PORT = 8791
@@ -74,7 +74,7 @@ def make_server(index, port=PORT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Discovery Next local read-only endpoint")
-    parser.add_argument("--db", type=Path, default=DATA / "synthetic.sqlite3")
+    parser.add_argument("--db", type=Path, default=knowledge.default_db("synthetic"))
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args(argv)
     if os.environ.get("SOCIAI_NEXT") != "1":

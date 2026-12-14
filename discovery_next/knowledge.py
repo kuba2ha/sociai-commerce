@@ -20,7 +20,7 @@ from pathlib import Path
 import discovery as d
 from . import DATA
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SYNTHETIC, ACTUAL = "synthetic", "actual_reference"
 
 CATEGORIES = (
@@ -44,6 +44,26 @@ FACT_SOURCES = {
     ACTUAL: frozenset(("feed", "manufacturer", "reviewed_enrichment", "public_snapshot")),
 }
 KNOWN_STATES = frozenset(("known", "fixture_known"))
+
+
+def default_db(name):
+    """Versioned file name, so a schema change never overwrites an older database."""
+    return DATA / f"{name}-v{SCHEMA_VERSION}.sqlite3"
+
+
+# Types of the attributes the verifier reads. Other keys are stored but never used.
+BOOLEAN_KEYS = frozenset((
+    "material_coverage_complete", "genuine_leather", "insulated", "heated", "pinlock_ready",
+    "pinlock_included", "sun_visor", "glasses_ready", "bluetooth", "mesh", "breathable",
+    "mesh_network",
+))
+ENUM_KEYS = {
+    "gender": frozenset(("men", "women", "unisex", "kids")),
+    "season": frozenset(("summer", "winter", "mid_season", "all_season")),
+    "water_protection": frozenset(("waterproof", "water_resistant", "none")),
+}
+TEXT_KEYS = frozenset(("color", "shell_material", "water_protection_scope"))
+TEXT_LIST_KEYS = frozenset(("materials",))
 # Only exact category names from a shop breadcrumb; anything else stays unknown.
 BREADCRUMB_PREFIXES = (
     ("rukavice", "gloves"), ("bundy", "jacket"), ("kalhoty", "pants"),
@@ -58,7 +78,8 @@ CREATE TABLE products(id TEXT PRIMARY KEY, sku TEXT, ean TEXT, name TEXT NOT NUL
   description TEXT NOT NULL, url TEXT NOT NULL, source_type TEXT NOT NULL,
   source_ref TEXT NOT NULL);
 CREATE TABLE variants(id TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES products(id),
-  sku TEXT, size TEXT, price_czk REAL, stock_qty INTEGER);
+  sku TEXT, size TEXT, price_czk REAL, stock_qty INTEGER, source_type TEXT NOT NULL,
+  source_ref TEXT NOT NULL);
 CREATE INDEX variant_product ON variants(product_id);
 CREATE TABLE attributes(product_id TEXT NOT NULL REFERENCES products(id), variant_id TEXT,
   key TEXT NOT NULL, value TEXT, state TEXT NOT NULL, source_type TEXT NOT NULL,
@@ -98,42 +119,79 @@ def _stock(value):
     return value
 
 
-def _attributes(raw):
-    """Validate {key: {value, state, source_type, source_ref}}."""
+def _optional_text(value, key):
+    if value is not None and not isinstance(value, str):
+        raise ValueError("invalid " + key)
+    return _text(value) or None
+
+
+def _valid(key, value):
+    if key in BOOLEAN_KEYS:
+        return type(value) is bool
+    # Words outside an ENUM_KEYS vocabulary are stored; the verifier treats them as unknown.
+    if key in TEXT_KEYS or key in ENUM_KEYS:
+        return bool(_text(value))
+    if key in TEXT_LIST_KEYS:
+        return isinstance(value, list) and bool(value) and all(_text(v) for v in value)
+    if key == "certification":
+        values = value if isinstance(value, list) else [value]
+        return bool(values) and all(_text(v) for v in values)
+    return True
+
+
+def _attributes(raw, dataset):
+    """Validate {key: claim or [claims]}; a claim is {value, state, source_type, source_ref}."""
     rows = []
-    for key, a in (raw or {}).items():
-        if not isinstance(a, dict) or a.get("source_type") not in SOURCE_TYPES:
-            raise ValueError("attribute without provenance: " + str(key))
-        value = a.get("value")
-        state = a.get("state", "unknown")
-        if value is None:
-            state = "unknown"
-        rows.append((key, None if value is None else json.dumps(value, ensure_ascii=False),
-                     state, a["source_type"], _required(a, "source_ref")))
+    for key, claims in (raw or {}).items():
+        for a in claims if isinstance(claims, list) else [claims]:
+            if not isinstance(a, dict) or a.get("source_type") not in SOURCE_TYPES:
+                raise ValueError("attribute without provenance: " + str(key))
+            value = a.get("value")
+            state = a.get("state", "unknown")
+            if value is None:
+                state = "unknown"
+            # Only a value that would become a fact has to be well formed.
+            elif state in KNOWN_STATES and a["source_type"] in FACT_SOURCES[dataset] and not _valid(key, value):
+                raise ValueError("invalid value of attribute " + str(key))
+            rows.append((key, None if value is None else json.dumps(value, ensure_ascii=False),
+                         state, a["source_type"], _required(a, "source_ref")))
     return rows
 
 
-def _insert(db, record):
+def _variant(v, pid, source_type, source_ref, dataset):
+    """A variant may name its own source; unknown state keeps price, size and stock unknown."""
+    own = v.get("source_type", source_type)
+    if own not in FACT_SOURCES[dataset]:
+        raise ValueError("variant source cannot supply facts: " + str(own))
+    state = v.get("state", "known")
+    if state not in KNOWN_STATES | {"unknown"}:
+        raise ValueError("invalid variant state")
+    size, price, stock = _optional_text(v.get("size"), "size"), _price(v.get("price_czk")), _stock(v.get("stock_qty"))
+    if state == "unknown":
+        size = price = stock = None
+    return (_required(v, "id"), pid, _optional_text(v.get("sku"), "sku"), size, price, stock,
+            own, _text(v.get("source_ref")) or source_ref)
+
+
+def _insert(db, record, dataset):
     pid = _required(record, "id")
     category = record.get("category")
     if category not in CATEGORIES:
         category = "unknown"
-    source_type = record.get("source_type")
+    source_type, source_ref = record.get("source_type"), _required(record, "source_ref")
     db.execute("INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-        pid, _text(record.get("sku")) or None, _text(record.get("ean")) or None,
+        pid, _optional_text(record.get("sku"), "sku"), _optional_text(record.get("ean"), "ean"),
         _required(record, "name"), _text(record.get("brand")), _text(record.get("model")),
         category, _text(record.get("description")), _text(record.get("url")),
-        source_type, _required(record, "source_ref")))
+        source_type, source_ref))
     db.executemany("INSERT INTO attributes VALUES (?,NULL,?,?,?,?,?)",
-                   [(pid,) + a for a in _attributes(record.get("attributes"))])
+                   [(pid,) + a for a in _attributes(record.get("attributes"), dataset)])
     variants = record.get("variants") or []
     for v in variants:
-        vid = _required(v, "id")
-        db.execute("INSERT INTO variants VALUES (?,?,?,?,?,?)", (
-            vid, pid, _text(v.get("sku")) or None, _text(v.get("size")) or None,
-            _price(v.get("price_czk")), _stock(v.get("stock_qty"))))
+        row = _variant(v, pid, source_type, source_ref, dataset)
+        db.execute("INSERT INTO variants VALUES (?,?,?,?,?,?,?,?)", row)
         db.executemany("INSERT INTO attributes VALUES (?,?,?,?,?,?,?)",
-                       [(pid, vid) + a for a in _attributes(v.get("attributes"))])
+                       [(pid, row[0]) + a for a in _attributes(v.get("attributes"), dataset)])
     for f in record.get("fitment") or []:
         if f.get("source_type") not in SOURCE_TYPES:
             raise ValueError("fitment without provenance")
@@ -146,9 +204,13 @@ def _insert(db, record):
     return len(variants)
 
 
-def dataset_of(path):
+def _meta(path):
     with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as c:
-        return c.execute("SELECT value FROM meta WHERE key='dataset'").fetchone()[0]
+        return dict(c.execute("SELECT key, value FROM meta"))
+
+
+def dataset_of(path):
+    return _meta(path)["dataset"]
 
 
 def build(records, target, dataset):
@@ -157,8 +219,11 @@ def build(records, target, dataset):
         raise ValueError("unknown dataset class")
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_file() and dataset_of(target) != dataset:
-        raise ValueError("synthetic and actual-reference data must use separate databases")
+    if target.is_file():
+        if dataset_of(target) != dataset:
+            raise ValueError("synthetic and actual-reference data must use separate databases")
+        if _meta(target).get("schema_version") != str(SCHEMA_VERSION):
+            raise ValueError("existing database has another schema; keep it and choose a new file name")
     handle, temp = tempfile.mkstemp(prefix="next-", suffix=".sqlite3", dir=target.parent)
     os.close(handle)
     counts = {"products": 0, "variants": 0}
@@ -169,10 +234,10 @@ def build(records, target, dataset):
                 ("dataset", dataset), ("schema_version", str(SCHEMA_VERSION))))
             for number, record in enumerate(records, 1):
                 try:
-                    kind = record.get("source_type")
-                    if kind not in SOURCE_TYPES or (dataset == SYNTHETIC) != (kind == "synthetic_fixture"):
+                    # Core fields become facts, so only a fact source may supply a product.
+                    if record.get("source_type") not in FACT_SOURCES[dataset]:
                         raise ValueError("source type does not belong to " + dataset)
-                    counts["variants"] += _insert(db, record)
+                    counts["variants"] += _insert(db, record, dataset)
                     counts["products"] += 1
                 except (ValueError, KeyError, TypeError, AttributeError, sqlite3.IntegrityError) as error:
                     raise ValueError(f"record {number}: {error}") from error
@@ -185,29 +250,79 @@ def build(records, target, dataset):
     return counts | {"dataset": dataset}
 
 
+def _canonical(key, value):
+    """Comparable form, so only real disagreements count as conflicts."""
+    def one(v):
+        return d.norm(v) if isinstance(v, str) else v
+    if isinstance(value, list):
+        value = sorted({json.dumps(one(v), sort_keys=True) for v in value})
+    else:
+        value = one(value)
+    return json.dumps(value, sort_keys=True)
+
+
+def _resolve(product, claims, variant_claims):
+    """Product facts from allowed claims. Disagreement makes a fact unknown, never a guess."""
+    conflicts = set()
+    for key, found in claims.items():
+        if len(found) == 1 and key not in variant_claims:
+            product["facts"][key] = found[0]
+            continue
+        values = {_canonical(key, value) for value, _type, _ref in found}
+        # A product-level value contradicted by any variant does not hold for the product.
+        values |= {_canonical(key, value) for value in variant_claims.get(key, ())}
+        if len(values) == 1:
+            product["facts"][key] = found[0]
+        else:
+            conflicts.add(key)
+    facts = product["facts"]
+    materials, leather = facts.get("materials"), facts.get("genuine_leather")
+    if materials and leather:
+        listed = "genuine_leather" in materials[0]
+        complete = facts.get("material_coverage_complete", (False,))[0] is True
+        if (listed and leather[0] is False) or (not listed and complete and leather[0] is True):
+            conflicts |= {"materials", "genuine_leather", "material_coverage_complete"}
+    for key in conflicts:
+        facts.pop(key, None)
+    product["conflicts"] = sorted(conflicts)
+
+
 def load(path):
     """Read-only load into memory. Returns (dataset, products)."""
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"Discovery Next database not found: {path}")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        dataset = db.execute("SELECT value FROM meta WHERE key='dataset'").fetchone()[0]
+        meta = dict(db.execute("SELECT key, value FROM meta"))
+        if meta.get("schema_version") != str(SCHEMA_VERSION):
+            raise ValueError(f"Database schema is not {SCHEMA_VERSION}; import the data again")
+        dataset = meta["dataset"]
         allowed = FACT_SOURCES[dataset]
         products = {}
         for row in db.execute("SELECT id,sku,ean,name,brand,model,category,description,url,"
                               "source_type,source_ref FROM products"):
             keys = ("id", "sku", "ean", "name", "brand", "model", "category",
                     "description", "url", "source_type", "source_ref")
+            if row[9] not in allowed:
+                raise ValueError("product from a source that cannot supply facts: " + row[0])
             products[row[0]] = dict(zip(keys, row)) | {"facts": {}, "variants": []}
         for pid, vid, sku, size, price, stock in db.execute(
                 "SELECT product_id,id,sku,size,price_czk,stock_qty FROM variants ORDER BY rowid"):
             products[pid]["variants"].append(
                 {"id": vid, "sku": sku, "size": size, "price_czk": price, "stock_qty": stock})
-        for pid, key, value, state, source_type, source_ref in db.execute(
-                "SELECT product_id,key,value,state,source_type,source_ref FROM attributes "
-                "WHERE variant_id IS NULL"):
-            if value is not None and state in KNOWN_STATES and source_type in allowed:
-                products[pid]["facts"][key] = (json.loads(value), source_type, source_ref)
+        claims, variant_claims = {}, {}
+        for pid, vid, key, value, state, source_type, source_ref in db.execute(
+                "SELECT product_id,variant_id,key,value,state,source_type,source_ref FROM attributes "
+                "ORDER BY rowid"):
+            if value is None or state not in KNOWN_STATES or source_type not in allowed:
+                continue
+            if vid is None:
+                claims.setdefault(pid, {}).setdefault(key, []).append(
+                    (json.loads(value), source_type, source_ref))
+            else:
+                variant_claims.setdefault(pid, {}).setdefault(key, []).append(json.loads(value))
+        for pid, product in products.items():
+            _resolve(product, claims.get(pid, {}), variant_claims.get(pid, {}))
     return dataset, list(products.values())
 
 
@@ -265,9 +380,9 @@ def snapshot_records(directory):
 
 
 ADAPTERS = {
-    "fixture": (fixture_records, SYNTHETIC, DATA / "synthetic.sqlite3"),
-    "moto-lab": (moto_lab_records, SYNTHETIC, DATA / "moto-lab.sqlite3"),
-    "snapshot": (snapshot_records, ACTUAL, DATA / "actual-reference.sqlite3"),
+    "fixture": (fixture_records, SYNTHETIC, default_db("synthetic")),
+    "moto-lab": (moto_lab_records, SYNTHETIC, default_db("moto-lab")),
+    "snapshot": (snapshot_records, ACTUAL, default_db("actual-reference")),
 }
 
 

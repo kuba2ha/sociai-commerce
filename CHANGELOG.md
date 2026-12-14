@@ -1,5 +1,12 @@
 # Changelog
 
+## Discovery Next 0.5.2 — hybrid retrieval lab (branch dev/discovery-next-0.5.2, awaiting CTO review)
+- Fixes: llm_candidate products and variants can no longer become confirmed matches (import and load refuse them; database schema 2, re-import needed); typed attribute validation, conflicting facts become unknown; certification needs the exact standard and class (AAA no longer satisfies AA, "neověřeno" proves nothing); an explicit minimum ("alespoň AA", "AA nebo vyšší") is a separate requirement that higher classes satisfy; default databases are versioned (*-v2.sqlite3) and an older-schema file is never overwritten; breathable, mesh fabric and intercom mesh network are separate; Pinlock readiness no longer confirms an included Pinlock; unknown enum words no longer pass as facts (a "partial" water value confirmed rain protection before); a lone numeric SKU is recognised.
+- Relevance order is BM25 over name, brand, model and description instead of price/ID; explicit price sort unchanged.
+- New opt-in retrieval lab: lexical, BGE-M3 dense and RRF hybrid, exact or temporary Typesense backend, versioned embedding cache, diagnostic candidates separate from confirmed matches, developer-labelled evaluation. Not wired into server or UI.
+- Measured on 600 synthetic products (41 developer queries): nDCG@10 lexical 0.52, dense 0.77, hybrid 0.77 (Typesense hybrid 0.74); dense p95 183 ms exact, 278 ms Typesense; 0 confirmed violations; dense returns neighbours for 3 of 4 out-of-scope queries. 70k lexical verifier: p95 257 -> 269 ms same-machine, load 11 -> 22 s, +60 MiB. No 70k vector indexing, no model downloads.
+- Local Windows: 359/359 tests (322 previous unmodified, 37 new), JavaScript syntax check and smoke benchmarks passed. CI not run (not pushed).
+
 ## Discovery Next 0.5.1 (branch dev/discovery-next-0.5.1, awaiting CTO review)
 - New isolated package `discovery_next/`: deterministic synthetic fixture generator, product/variant knowledge database with provenance, local importers (fixture, optional SOCIAI-Moto-Lab, optional public snapshot), typed QueryPlan, lexical baseline with strict product/variant verification, opt-in loopback read-only endpoint and benchmark. Legacy app, routes and preview unchanged. See DISCOVERY_NEXT.md for commands, measured results and limits.
 - CI: run on dev/discovery-next-* and pull requests to main, add a synthetic smoke benchmark.

@@ -126,12 +126,21 @@ TARGETS = (
     ("season", "summer", r"letni\w*|na leto"),
     ("insulated", True, r"zateplen\w*|tepl(?:y|a|e|ou)"),
     ("heated", True, r"vyhriv\w*|vyhrev\w*"),
-    ("pinlock_ready", True, r"pinlock\w*"),
+    # Prepared for Pinlock is not the same as a Pinlock in the box.
+    ("pinlock_ready", True, r"priprav\w* (?:(?:na|pro) )?pinlock\w*|pinlock[ -]ready"),
+    ("pinlock_included", True, r"vcetne pinlock\w*|pinlock\w* (?:v baleni|v cene|soucasti(?: baleni)?)"),
+    ("pinlock", True, r"pinlock\w*"),
     ("sun_visor", True, r"slunecni (?:clon\w*|stit\w*)"),
     ("glasses_ready", True, r"(?:na |s |pro )?(?:dioptri\w*(?: bryl\w*)?|bryl\w*)"),
     ("bluetooth", True, r"bluetooth\w*"),
-    ("mesh", True, r"prodysn\w*|odvetra\w*|sitovan\w*|mesh"),
+    ("breathable", True, r"prodysn\w*|odvetra\w*"),
+    ("mesh", True, r"sitovan\w*|sitovin\w*"),
+    # Fabric or intercom network: decided by the product type.
+    ("mesh_word", True, r"mesh\w*"),
 )
+# Product types that can be made of mesh fabric.
+GARMENTS = frozenset(("jacket", "pants", "gloves", "boots", "suit", "base_layer", "balaclava",
+                      "neck_warmer", "rainwear", "protector"))
 NEGATOR = r"(?:bez|nechci|krome|mimo|nikoli|nikoliv|neni|nejsou|ne|zadn\w*|(?:jin\w* (?:znack\w* |barv\w* )?nez))"
 # Left unread, these can reverse the meaning of what follows.
 UNRESOLVED_NEGATION = frozenset("bez nechci krome mimo nikoli nikoliv neni nejsou ne nemusi nez".split())
@@ -141,8 +150,31 @@ JOINER = re.compile(r" *(?:(?:a|i|ani|nebo) +)?")
 BRIDGE = r"(?:(?:v|ve|z|ze|barve|barvy|barvu|barva|znacka|znacky|znacku|zadn\w*) )*"
 WATER = re.compile(r"(?:do )?(?:dest[ei]?\w*)|(?:na )?prsi|prset|nepromok\w*|nepromoc\w*|nezmok\w*|"
                    r"promok\w*|promaca\w*|vodotesn\w*|vodeodol\w*|vodoodol\w*|waterproof|water[ -]?resist\w*")
+ECE_EXACT = re.compile(r"(?:(?:un )?ece[ -]?(?:r[ -]?)?)?22[.,\-]0([56])")
+EN_EXACT = re.compile(r"en[ -]?(17092|13594|13634|1621)(?:-(\d))?(?::\d{4})?"
+                      r"(?:[ -](?:(?:trid\w*|class|level) )?(aaa|aa|a|b|c|1|2))?")
+
+
+def certification_key(text):
+    """(standard, part, class) of one exact certification claim, else None.
+
+    The whole text must be the claim: "ready for", "pending" or "without" do not parse.
+    """
+    text = d.norm(text).strip()
+    if text == "ece":
+        return ("ece", None, None)
+    m = ECE_EXACT.fullmatch(text)
+    if m:
+        return ("ece", None, "220" + m[1])
+    m = EN_EXACT.fullmatch(text)
+    return ("en" + m[1], m[2], m[3]) if m else None
+
+
 CERTIFICATION = re.compile(r"\b(?:ece[ -]?)?22[.,]0[56]\b|\bece\b|\ben ?(?:17092|13594|13634|1621)(?:-\d)?"
                            r"(?: (?:trid\w* )?(?:aaa|aa|a|b|c))?\b|\b(?:certifik\w*|homolog\w*)\b")
+# "At least AA" asks for something else than "AA".
+MINIMUM_BEFORE = re.compile(r"\b(?:alespon|aspon|minimalne|min|nejmene)(?: (?:s|se))? *$")
+MINIMUM_AFTER = re.compile(r" *(?:(?:a|nebo) )?(?:vyssi|lepsi)\b")
 # A vehicle makes part choice safety relevant; no fitment can be confirmed yet.
 VEHICLE = re.compile(r"\b(?:yamah\w*|hond[auy]|kawasaki|suzuki|ktm|ducati|bmw|triumph\w*|aprili\w*|harley\w*|"
                      r"husqvarn\w*|benelli|cf ?moto|kymco|piaggio|vespa|jawa|simson|mt[ -]?0?\d|cb[ -]?\d{3}\w*)\b")
@@ -230,8 +262,9 @@ def parse(query, vocabulary=Vocabulary()):
         text = VEHICLE.sub(lambda m: " " * len(m[0]), text)
 
     for m in list(CERTIFICATION.finditer(text)):
-        add("certification", m[0].replace(",", "."), m[0])
-    text = CERTIFICATION.sub(lambda m: " " * len(m[0]), text)
+        before, after = MINIMUM_BEFORE.search(text[:m.start()]), MINIMUM_AFTER.match(text, m.end())
+        add("certification_min" if before or after else "certification", m[0].replace(",", "."), m[0])
+        text = _blank(text, before.start() if before else m.start(), after.end() if after else m.end())
 
     for m in list(PRICE.finditer(text)):
         digits = m[2]
@@ -333,6 +366,15 @@ def parse(query, vocabulary=Vocabulary()):
                 positive.setdefault(kind, []).append((value, start, end, source))
         elif kind in ("material", "shell_material", "gender", "season"):
             add(kind, value, source, no)
+        elif kind == "mesh_word":
+            asked = set(categories) | {c for i, t in enumerate(targets)
+                                       if t[2] == "category" and i not in negated for c in t[3]}
+            if asked == {"intercom"}:
+                add("mesh_network", not no, source)
+            elif asked and asked <= GARMENTS:
+                add("mesh", not no, source)
+            else:
+                add("unread", "mesh (látka, nebo síť interkomu)", source)
         else:
             add(kind, not no, source)
     for kind, entries in positive.items():
@@ -350,6 +392,12 @@ def parse(query, vocabulary=Vocabulary()):
     elif EXPENSIVE.search(remaining):
         sort = "price_desc"
         remaining = EXPENSIVE.sub(lambda m: " " * len(m[0]), remaining)
+
+    # A query that is only a known numeric code asks for that exact item.
+    if len(tokens) == 1 and tokens[0][0].isdigit() and tokens[0][0] in vocabulary.identifiers \
+            and tokens[0][0] not in identifiers:
+        identifiers.append(tokens[0][0])
+        remaining = _blank(remaining, tokens[0].start(), tokens[0].end())
 
     for m in re.finditer(r"[a-z0-9°+]+(?:[-./,][a-z0-9°]+)*", remaining):
         word = m[0]

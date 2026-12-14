@@ -8,7 +8,7 @@ import bisect
 import re
 
 import discovery as d
-from . import knowledge, queryplan
+from . import knowledge, queryplan, ranking
 
 OK, UNKNOWN, NO = "satisfied", "unknown", "violated"
 VARIANT_KINDS = frozenset(("price_max", "price_min", "size", "in_stock"))
@@ -17,7 +17,10 @@ COLOR_WORDS = tuple((key, re.compile(pattern)) for key, pattern in queryplan.COL
 
 def _fact(product, key):
     fact = product["facts"].get(key)
-    return None if fact is None else fact[0]
+    if fact is None:
+        return None
+    known = knowledge.ENUM_KEYS.get(key)
+    return None if known and fact[0] not in known else fact[0]
 
 
 def _color(value):
@@ -27,6 +30,55 @@ def _color(value):
 
 def _verdict(holds, negated=False):
     return OK if holds != negated else NO
+
+
+# Protection classes with a defined order. EN 17092 B and C are kinds, not steps.
+CLASS_ORDER = {"en17092": ("a", "aa", "aaa"), "en13594": ("1", "2"), "en13634": ("1", "2"),
+               "en1621": ("1", "2")}
+
+
+def _at_least(wanted, claim):
+    """True, False, or None when the two cannot be ordered."""
+    standard, part, level = wanted
+    if part is not None and claim[1] != part:
+        return None if claim[1] is None else False
+    if level is None or claim[2] == level:
+        return True
+    if claim[2] is None:
+        return None
+    if standard == "ece":  # A newer regulation is not a higher class of the old one.
+        return False if claim[2] < level else None
+    order = CLASS_ORDER[standard]
+    if level not in order or claim[2] not in order:
+        return None
+    return order.index(claim[2]) > order.index(level)
+
+
+def check_certification(listed, value, minimum=False):
+    """Exact standard and class, or an explicitly asked minimum class.
+
+    A claim that does not parse proves nothing.
+    """
+    wanted = queryplan.certification_key(value)
+    if listed is None or wanted is None:  # "certified" alone names no standard.
+        return UNKNOWN, None
+    listed = listed if isinstance(listed, list) else [listed]
+    claims = [queryplan.certification_key(str(item)) for item in listed]
+    incomplete = False
+    for claim in claims:
+        if claim is None:
+            incomplete = True
+        elif claim[0] == wanted[0] and minimum:
+            holds = _at_least(wanted, claim)
+            if holds:
+                return OK, "certification"
+            incomplete |= holds is None
+        elif claim[0] == wanted[0]:
+            pairs = [(w, c) for w, c in zip(wanted[1:], claim[1:]) if w is not None]
+            if all(w == c for w, c in pairs):
+                return OK, "certification"
+            incomplete |= any(c is None for _w, c in pairs)
+    return (UNKNOWN, None) if incomplete else (NO, "certification")
 
 
 def check_product(product, r):
@@ -78,16 +130,32 @@ def check_product(product, r):
         if _fact(product, "water_protection_scope") != "whole_product":
             return UNKNOWN, None
         return OK, "water_protection"
-    if kind in ("insulated", "heated", "pinlock_ready", "sun_visor", "glasses_ready",
-                "bluetooth", "mesh"):
+    if kind == "pinlock":
+        included, ready = _fact(product, "pinlock_included"), _fact(product, "pinlock_ready")
+        if not value:
+            if included is True:
+                return NO, "pinlock_included"
+            return (UNKNOWN, None) if ready is None else (_verdict(ready, True), "pinlock_ready")
+        # "With Pinlock" is confirmed only by inclusion; readiness alone does not prove it.
+        if included is True:
+            return OK, "pinlock_included"
+        return (NO, "pinlock_ready") if ready is False else (UNKNOWN, None)
+    if kind == "breathable":
+        actual = _fact(product, "breathable")
+        if actual is not None:
+            return _verdict(actual is value), "breathable"
+        # Mesh panels show breathability; their absence does not disprove it.
+        fabric = product["category"] != "intercom" and _fact(product, "mesh") is True
+        return (_verdict(value), "mesh") if fabric else (UNKNOWN, None)
+    if kind in ("insulated", "heated", "pinlock_ready", "pinlock_included", "sun_visor",
+                "glasses_ready", "bluetooth", "mesh", "mesh_network"):
+        # A fabric flag says nothing about an intercom, and the other way round.
+        if kind == "mesh" and product["category"] == "intercom":
+            return UNKNOWN, None
         actual = _fact(product, kind)
         return (UNKNOWN, None) if actual is None else (_verdict(actual is value), kind)
-    if kind == "certification":
-        listed = _fact(product, "certification")
-        if listed is None:
-            return UNKNOWN, None
-        wanted = queryplan.compact(value).removeprefix("ece")
-        return _verdict(bool(wanted) and wanted in queryplan.compact(str(listed))), "certification"
+    if kind in ("certification", "certification_min"):
+        return check_certification(_fact(product, "certification"), value, kind == "certification_min")
     # Fitment needs an exact make, model, variant and year, which a free-text
     # query cannot give yet. Unread words cannot be verified at all.
     return UNKNOWN, None
@@ -196,6 +264,8 @@ class Index:
                 if any(c.isdigit() for c in code):
                     self.by_identifier.setdefault(code, set()).add(i)
         self.words = sorted(self.by_word)
+        # Descriptions rank and retrieve; they never enter the vocabulary or verification.
+        self.lexical = ranking.BM25(self.products)
         self.vocabulary = queryplan.Vocabulary(
             frozenset(brands), frozenset(self.by_word), frozenset(self.by_identifier))
 
@@ -249,16 +319,28 @@ class Index:
             entry = (product, variant, checks)
             (confirmed if status == OK else unconfirmed).append(entry)
 
+        scores = self.lexical.scores(ranking.query_tokens(plan),
+                                     {e[0]["id"] for e in confirmed + unconfirmed})
+
+        def score(product):
+            return round(scores.get(product["id"], 0.0), 6)
+
         def order(entry):
             product, variant, checks = entry
-            price = None if variant is None else variant["price_czk"]
             unknown = sum(c["status"] == UNKNOWN for c in checks)
+            if plan.sort == "relevance":
+                # Exact product-level identifier, then BM25, then id.
+                exact = bool(plan.identifiers) and any(
+                    queryplan.compact(product[k]) in plan.identifiers
+                    for k in ("sku", "ean", "model", "id") if product[k])
+                return unknown, not exact, -score(product), product["id"]
+            price = None if variant is None else variant["price_czk"]
             ranked = 0 if price is None else -price if plan.sort == "price_desc" else price
             return unknown, price is None, ranked, product["id"]
 
         def item(entry):
             product, variant, checks = entry
-            return {"id": product["id"], "sku": product["sku"], "name": product["name"],
+            return {"score": score(product), "id": product["id"], "sku": product["sku"], "name": product["name"],
                     "brand": product["brand"], "category": product["category"],
                     "url": product["url"], "source_type": product["source_type"],
                     "source_ref": product["source_ref"], "variant": variant, "checks": checks}
