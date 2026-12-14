@@ -1,6 +1,7 @@
 import unittest
 import app
 import motovsem_demo as demo
+from isolated_env import setUpModule, tearDownModule
 
 class MotoVsemDemoTests(unittest.TestCase):
     def ids(self,q):

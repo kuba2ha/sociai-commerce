@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 import scale_audit as s
+from isolated_env import setUpModule, tearDownModule
 
 class ScaleAuditTests(unittest.TestCase):
     def test_corpus_preserves_base(self):

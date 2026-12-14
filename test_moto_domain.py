@@ -5,6 +5,7 @@ import moto_domain_audit as audit
 import discovery_assistant as assistant
 import discovery as d
 import local_advisor as advisor
+from isolated_env import setUpModule, tearDownModule
 
 class MotoDomainTests(unittest.TestCase):
     def setUp(self):

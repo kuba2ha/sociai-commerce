@@ -2,6 +2,7 @@ import os,unittest
 from unittest.mock import patch
 import motovsem_demo as demo
 import ai_search as ai
+from isolated_env import setUpModule, tearDownModule
 class SemanticPilot(unittest.TestCase):
     def setUp(self):self.rows=demo.products()
     def test_budget_thousands(self):

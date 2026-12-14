@@ -5,6 +5,7 @@ import discovery_assistant as a
 import query_language as lang
 import discovery as d
 import local_advisor as advisor
+from isolated_env import setUpModule, tearDownModule
 
 HELMET_WORDS=("helma","hemla","helam","přilba","prilab","blembák","blembka","škopek","skpoek","integrálka","vyklápěčka","překlápěčka")
 MEASUREMENT_FORMS=("obvod 52cm","obvod hlavy 52 cm","obovd 52 cm","hlava 52","hlavu 52 cm","52cm","52 centimetrů","520 mm","obvod 52,0 cm","obvod hlavy 52")

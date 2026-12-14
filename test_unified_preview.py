@@ -7,6 +7,7 @@ import discovery_assistant as assistant
 import local_advisor as advisor
 import smart_search as smart
 import unified_preview as unified
+from isolated_env import setUpModule, tearDownModule
 
 Q="Co si vzít na ruce při studeném větru?"
 class UnifiedPreviewTests(unittest.TestCase):

@@ -11,6 +11,7 @@ import semantic_search_lab as lab
 import semantic_suggestions as suggestions
 import moto_query_plan as planner
 import moto_domain as domain
+import need_parser
 
 LABELS={
  "modular":"Výklopná helma","integral":"Integrální helma","open":"Otevřená helma",
@@ -45,8 +46,11 @@ def options(query,cats,planned_text):
     # type. Do not treat incidental product mentions as an explicit subject.
     topic,_=planner.explicit_subject(query)
     allowed=HELMETS if topic=="helmet" else {topic} if topic in LABELS else set(LABELS)
-    cats=[c for c in cats if c in allowed]
     original=d.norm(query)
+    # A named body part bounds the model: no jacket for cold fingers.
+    covering=need_parser.body_categories(original)
+    if covering and not topic:allowed&=covering
+    cats=[c for c in cats if c in allowed]
     # An LLM rewrite can drop or invent a requirement. Use original text for
     # feature labels; the model contributes category proposals only.
     features=planner.analyze(original)["features"]

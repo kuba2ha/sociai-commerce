@@ -2,6 +2,7 @@ import tempfile,unittest
 from pathlib import Path
 import supplier_catalog as s
 import discovery as d
+from isolated_env import setUpModule, tearDownModule
 class SupplierTests(unittest.TestCase):
     def test_public(self):
         rows=s.load(s.SAMPLE,public=True)

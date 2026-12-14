@@ -3,6 +3,7 @@ from unittest.mock import patch
 import hybrid_preview as p
 import discovery as d
 import hybrid_policy as policy
+from isolated_env import setUpModule, tearDownModule
 
 class PreviewTests(unittest.TestCase):
     def baseline(self,q):

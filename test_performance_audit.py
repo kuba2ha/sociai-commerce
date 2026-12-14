@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 import os
 import performance_audit as a
+from isolated_env import setUpModule, tearDownModule
 
 class AuditTests(unittest.TestCase):
     def test_reference_ids_exist(self):

@@ -9,6 +9,7 @@ import discovery as d
 import discovery_photos
 import hybrid_policy as policy
 import ai_search
+import need_parser
 
 OPENING=re.compile(r"^(?:(?:hledam|shanim|chci|chtel bych|chtela bych|potrebuji|potrebuju|potreboval bych|potrebovala bych)\s+)+")
 BUDGET=re.compile(r"\s+(do|pod|max|maximalne)\s+(\d+(?:[.,]\d+)?)\s*(?:kc|czk|korun)$")
@@ -61,6 +62,60 @@ def evidence(row,key):
     # Conservative local positive-text signal; ambiguous descriptions abstain.
     return bool(re.search(PATTERNS[key],text)) and not NEGATIVE.search(text)
 
+LABELS={"gloves":"rukavice","boots":"boty","neck":"nákrčník nebo kuklu","jacket":"bundu","pants":"kalhoty","base":"funkční prádlo"}
+def compose(query,baseline,rows):
+    """Answer a body-part need that no exact template covers. Catalogue
+    attributes decide; every stated constraint stays a hard filter."""
+    brands={d.norm(r["brand"]) for r in rows}
+    need=need_parser.parse(query,brands)
+    if need is None:return None
+    def ask(question):
+        return dict(baseline,results=[],total=0,clarification=question,advice=question,engine="need_clarify",ai_available=False)
+    if need["ambiguous"]=="owned":
+        return ask("Píšete, že tuto výbavu už máte. Hledáte teplejší náhradu, nebo doplňkovou vrstvu? Upřesněte prosím.")
+    if need["ambiguous"]:
+        return ask("Myslíte chodidla (boty), nebo celé nohy (kalhoty či spodní vrstva)? Upřesněte prosím, ať nenabídneme něco jiného.")
+    if need["conflict"]:
+        return ask("Popisujete potíž s jinou částí těla, než pro kterou je zvolený druh zboží. Co hledáte především?")
+    if need["unsupported"]:
+        return ask("Teplotní rozsah ani vyhřívání v katalogu doložené nemáme, proto tuto podmínku nemůžeme potvrdit. Chcete hledat bez ní?")
+    required=(["winter"] if need["cold"] else [])+(["rain"] if need["waterproof"] else [])
+    groups={c:[] for c in sorted(need["categories"])}
+    for row in rows:
+        price=row["price"]
+        if row["category"] not in groups:continue
+        if need["price"] is not None and (price is None or price>need["price"] or (need["strict_price"] and price==need["price"])):continue
+        if need["size"] and need["size"] not in row["sizes"].split(","):continue
+        if need["stock"] and not (row["stock"] is not None and row["stock"]>0):continue
+        if need["brands"] and not d.matches_brand(row,need["brands"]):continue
+        if not all(evidence(row,k) for k in required):continue
+        groups[row["category"]].append(row)
+    for group in groups.values():
+        group.sort(key=lambda r:(r["source_kind"]!="public_demo",r["price"] is None,r["price"] or 0,r["sku"]))
+    # Alternate categories so one body part cannot push another off the page.
+    eligible=[g[i] for i in range(max(map(len,groups.values()),default=0)) for g in groups.values() if i<len(g)]
+    wanted=" + ".join(([ "zimní určení"] if need["cold"] else [])+(["ochrana proti vodě v popisu"] if need["waterproof"] else []))
+    missing=[LABELS[c] for c,g in groups.items() if not g]
+    result=present(baseline,eligible)
+    understood="Rozumíme, že hledáte "+", ".join(LABELS[c] for c in groups)+" ("+wanted+"). "
+    if not eligible:
+        result.update(advice=understood+"Ve vzorku nemáme produkt doložený pro všechny zadané podmínky; žádnou jsme nevypustili.",
+            clarification="Chcete některou podmínku upravit?")
+    else:
+        note="Teplotní rozsah katalog neuvádí; vhodnost, cenu a sklad ověřte."
+        if missing:note="Pro "+", ".join(missing)+" nemáme doloženou shodu. "+note
+        if all(r["source_kind"]=="synthetic_demo" for r in eligible):note+=" Pouze fiktivní demo produkty; chybí doložené skutečné zboží."
+        result.update(advice=understood+note)
+    return result
+
+def present(baseline,eligible):
+    items=[]
+    for row in eligible[:24]:
+        item=discovery_photos.decorate(dict(row))
+        item.update(cart_allowed=False,reason="Shoda podle popisu katalogu; vhodnost ověřte"+(" · fiktivní produkt" if row["source_kind"]=="synthetic_demo" else ""))
+        items.append(item)
+    return dict(baseline,results=items,total=len(items),engine="evidence_recovery",ai_available=False,clarification="")
+
 def recover(query,baseline,rows):
     if baseline["results"] or baseline.get("suggestions"):return None
     s=d.norm(query).rstrip(" .?!")
@@ -84,13 +139,9 @@ def recover(query,baseline,rows):
             if not all(evidence(row,k) for k in required):continue
             eligible.append(row)
         eligible.sort(key=lambda r:(r["source_kind"]!="public_demo",r["price"] is None,r["price"] or 0,r["sku"]))
-        items=[]
-        for row in eligible[:24]:
-            item=discovery_photos.decorate(dict(row))
-            item.update(cart_allowed=False,reason="Shoda podle popisu katalogu; vhodnost ověřte"+(" · fiktivní produkt" if row["source_kind"]=="synthetic_demo" else ""))
-            items.append(item)
+        result=present(baseline,eligible)
+        items=result["results"]
         msg=("Kandidáti podle dostupného katalogového popisu. Nejde o potvrzení vhodnosti, aktuální ceny ani skladovosti." if items else "Rozumíme požadavku, ale ve vzorku nemáme dostatek údajů pro potvrzení všech podmínek.")
         if items and all(r["source_kind"]=="synthetic_demo" for r in items):msg+=" Pouze fiktivní demo produkty; chybí doložené skutečné zboží."
-        return dict(baseline,results=items,total=len(items),advice=msg,engine="evidence_recovery",ai_available=False,
-                    clarification="" if items else "Chcete upřesnit požadované vlastnosti nebo rozpočet?")
-    return None
+        return dict(result,advice=msg,clarification="" if items else "Chcete upřesnit požadované vlastnosti nebo rozpočet?")
+    return compose(query,baseline,rows) if preview else None

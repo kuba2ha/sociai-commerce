@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 import relevance_audit as r
 import performance_audit as a
+from isolated_env import setUpModule, tearDownModule
 
 class RelevanceAuditTests(unittest.TestCase):
     def test_frozen_suite(self):

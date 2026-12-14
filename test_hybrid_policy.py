@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 import hybrid_lab as h
 import hybrid_policy as p
+from isolated_env import setUpModule, tearDownModule
 
 class GuardedLabTests(unittest.TestCase):
     @classmethod

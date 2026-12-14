@@ -2,6 +2,7 @@ import unittest,json
 from unittest.mock import patch
 import semantic_search_lab as s
 import discovery as d
+from isolated_env import setUpModule, tearDownModule
 
 class SemanticSearchLabTests(unittest.TestCase):
     def setUp(self):

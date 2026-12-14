@@ -1,5 +1,6 @@
 import unittest
 import hybrid_lab as h
+from isolated_env import setUpModule, tearDownModule
 class HybridLabTests(unittest.TestCase):
     def test_public_only(self):
         r=h.corpus()

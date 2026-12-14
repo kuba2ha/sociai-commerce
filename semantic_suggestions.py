@@ -16,7 +16,7 @@ CHOICES={
  "beginner":"Co mám koupit když začínám jezdit",
  "glasses":"Jakou helmu mám hledat když nosím brýle",
 }
-CONSTRAINT=re.compile(r"\d|\b(?:bez|ne|nechci|nikoli|krome|neni|nejsem|nejsou|jen|pouze|nesmi|skladem|ihned|velikost\w*|xs|xl|xxl|damsk\w*|pansk\w*|detsk\w*|cern\w*|bil\w*|seda|sede|sedou|cerven\w*|modr\w*|karbon\w*|pinlock|homolog\w*|ece|levn\w*|drah\w*|rozpocet|cena|cenou|cenov\w*)\b")
+CONSTRAINT=re.compile(r"\d|\b(?:bez|ne|nechci|nikoli|krome|neni|nejsem|nejsou|jen|pouze|nesmi|skladem|ihned|velikost\w*|xs|xl|xxl|damsk\w*|pansk\w*|detsk\w*|cern\w*|bil\w*|seda|sede|sedou|cerven\w*|modr\w*|karbon\w*|pinlock|homolog\w*|ece|levn\w*|drah\w*|rozpocet|cena|cenou|cenov\w*|misto|namisto|jine?\w*\s+nez|mimo|vyjma|nemusi|nemam\s+rad\w*|nesnasim)\b")
 QUESTION=re.compile(r"\b(?:co|jak|jakou|jaky|jake|ktera|kterou|porad\w*|potrebu\w*|mam|jsem|mi|me|chci|hledam|zacin\w*|teprve|byvam)\b")
 OUTSIDE=re.compile(r"\b(?:objednav\w*|zasilk\w*|prodejn\w*|reklamac\w*|vratit|doraz\w*|cistit|vycist\w*|prani|pere|dobit|nabij\w*|olej\w*|servis\w*|technick\w*\s+kontrol\w*)\b")
 

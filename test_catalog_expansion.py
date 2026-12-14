@@ -4,6 +4,7 @@ import discovery as d
 import hybrid_lab as h
 import hybrid_policy as p
 import discovery_photos as photos
+from isolated_env import setUpModule, tearDownModule
 class ExpansionTests(unittest.TestCase):
     def test_counts(self):
         self.assertEqual(len(c.public()),5)

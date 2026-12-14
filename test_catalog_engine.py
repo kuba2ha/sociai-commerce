@@ -1,6 +1,7 @@
 import tempfile,unittest
 from pathlib import Path
 import catalog_engine as e
+from isolated_env import setUpModule, tearDownModule
 
 class CatalogEngineTests(unittest.TestCase):
     def setUp(self):
