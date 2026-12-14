@@ -1,7 +1,10 @@
 """Deterministic synthetic fixture. Every brand, model and value is invented.
 
-No certification and no vehicle fitment is ever asserted.
-Usage: python -m discovery_next.generate [--products 70000] [--seed N] [--out DIR]
+No certification is ever asserted. Vehicle fitment is asserted only with
+--fitment-demo, which adds invented compatibility rows for a few real vehicle
+names so the compatibility path can be shown; those rows are synthetic and say
+nothing about real parts.
+Usage: python -m discovery_next.generate [--products 70000] [--seed N] [--out DIR] [--fitment-demo]
 """
 import argparse
 import hashlib
@@ -42,6 +45,10 @@ KINDS = {
     "oil_filter": ("Olejový filtr", 190, (None,), ()),
     "battery": ("Baterie", 990, (None,), ()),
 }
+# (make, model, production years) for the --fitment-demo rows only.
+VEHICLES = (("BMW", "R 1250 GS", 2019, 2023), ("Yamaha", "MT-07", 2014, 2024), ("Honda", "CB500F", 2013, 2024),
+            ("KTM", "390 Duke", 2013, 2023), ("Kawasaki", "Z900", 2017, 2024), ("Suzuki", "V-Strom 650", 2004, 2024))
+FITTED = ("luggage", "brake_pads", "chain_kit", "oil_filter", "battery")
 FEATURE_TEXT = {"pinlock_ready": "příprava pro Pinlock", "sun_visor": "sluneční clona",
                 "glasses_ready": "příprava pro brýle", "insulated": "tepelná izolace",
                 "mesh": "síťované panely", "heated": "vyhřívání", "bluetooth": "Bluetooth"}
@@ -56,7 +63,33 @@ def _maybe(rng, value, unknown=0.12):
     return None if rng.random() < unknown else value
 
 
-def product(index, seed=SEED):
+def _extra(index, seed, category, values):
+    """Attributes added in 0.6.0 from a separate stream, so earlier values and descriptions stay identical."""
+    rng = random.Random(f"{seed}:{index}:v060")
+    if category == "intercom":
+        values["riders_max"] = _maybe(rng, rng.choice((2, 2, 4, 6, 8)))
+        values["mesh_network"] = None if values["riders_max"] is None else values["riders_max"] >= 6
+    if category in ("modular", "integral", "open"):
+        values["pinlock_included"] = _maybe(rng, rng.random() < 0.3, 0.2)
+        if values["pinlock_included"] and values.get("pinlock_ready") is False:
+            values["pinlock_included"] = None  # Never contradict an existing value.
+
+
+def _fitment(index, seed, category):
+    """Invented compatibility rows for --fitment-demo."""
+    rng = random.Random(f"{seed}:{index}:fit")
+    if category not in FITTED or (category == "luggage" and rng.random() < 0.5):
+        return []
+    make, model, start, end = VEHICLES[rng.randrange(len(VEHICLES))]
+    if rng.random() < 0.5:
+        start = rng.randrange(start, end + 1)
+    position = rng.choice(("front", "rear")) if category == "brake_pads" else None
+    variant = "*" if rng.random() < 0.85 else "ABS"
+    return [{"make": make, "model": model, "variant": variant, "year_from": start, "year_to": end,
+             "position": position, "source_type": "synthetic_fixture", "source_ref": SOURCE}]
+
+
+def product(index, seed=SEED, fitment=False):
     """One product; depends only on (index, seed), so prefixes are stable."""
     rng = random.Random(f"{seed}:{index}")
     categories = tuple(KINDS)
@@ -84,6 +117,7 @@ def product(index, seed=SEED):
             values["season"] = _maybe(rng, rng.choice(("summer", "winter", "mid_season", "all_season")), 0.2)
         else:
             values[group] = _maybe(rng, rng.random() < 0.4)
+    _extra(index, seed, category, values)
     # The first rounds of every category land exactly on and around price limits.
     turn = index // len(categories)
     price = (BOUNDARY_PRICES[turn] if turn < len(BOUNDARY_PRICES)
@@ -105,24 +139,29 @@ def product(index, seed=SEED):
             # Larger sizes may cost more, so price and size must be checked together.
             "price_czk": None if rng.random() < 0.02 else price + 100 * (number - 1),
             "stock_qty": stock})
-    return {"id": pid, "sku": pid, "ean": None, "name": f"{brand} {model} – {title} {color} [DEMO]",
-            "brand": brand, "model": model, "category": category, "description": description,
-            "source_type": "synthetic_fixture", "source_ref": SOURCE,
-            "attributes": {k: _attribute(v) for k, v in values.items()}, "variants": variants}
+    record = {"id": pid, "sku": pid, "ean": None, "name": f"{brand} {model} – {title} {color} [DEMO]",
+              "brand": brand, "model": model, "category": category, "description": description,
+              "source_type": "synthetic_fixture", "source_ref": SOURCE,
+              "attributes": {k: _attribute(v) for k, v in values.items()}, "variants": variants}
+    rows = _fitment(index, seed, category) if fitment else []
+    if rows:
+        record["fitment"] = rows
+    return record
 
 
-def write(directory, products=DEFAULT_PRODUCTS, seed=SEED):
+def write(directory, products=DEFAULT_PRODUCTS, seed=SEED, fitment=False):
     if not 1 <= products <= 1_000_000:
         raise ValueError("products must be 1–1000000")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256()
-    manifest = {"version": SOURCE, "seed": seed, "synthetic_only": True, "products": products,
+    manifest = {"version": SOURCE, "seed": seed, "synthetic_only": True, "fitment_demo": fitment,
+                "products": products,
                 "variants": 0, "unknown_stock_variants": 0, "unknown_price_variants": 0,
                 "categories": {}}
     with open(directory / "products.jsonl", "wb") as handle:
         for index in range(products):
-            record = product(index, seed)
+            record = product(index, seed, fitment)
             line = (json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n").encode()
             handle.write(line)
             digest.update(line)
@@ -141,8 +180,9 @@ def main(argv=None):
     parser.add_argument("--products", type=int, default=DEFAULT_PRODUCTS)
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--out", type=Path, default=DATA / "fixture")
+    parser.add_argument("--fitment-demo", action="store_true", help="add invented compatibility rows")
     args = parser.parse_args(argv)
-    print(json.dumps(write(args.out, args.products, args.seed), ensure_ascii=False))
+    print(json.dumps(write(args.out, args.products, args.seed, args.fitment_demo), ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -5,10 +5,13 @@ shown; an unknown requirement keeps a product out of the confirmed matches.
 Price, size and stock must hold together on one variant.
 """
 import bisect
+import functools
+import heapq
 import re
+from dataclasses import replace
 
 import discovery as d
-from . import knowledge, queryplan, ranking
+from . import knowledge, queryplan, ranking, textnorm
 
 OK, UNKNOWN, NO = "satisfied", "unknown", "violated"
 VARIANT_KINDS = frozenset(("price_max", "price_min", "size", "in_stock"))
@@ -23,8 +26,14 @@ def _fact(product, key):
     return None if known and fact[0] not in known else fact[0]
 
 
+@functools.lru_cache(maxsize=4096)
+def _brand_key(value):
+    return textnorm.norm(value)
+
+
+@functools.lru_cache(maxsize=4096)
 def _color(value):
-    text = d.norm(value)
+    text = textnorm.norm(value)
     return next((key for key, pattern in COLOR_WORDS if pattern.fullmatch(text)), None)
 
 
@@ -85,7 +94,7 @@ def check_product(product, r):
     """One product-level requirement: (status, attribute key used or None)."""
     kind, value, negated = r.kind, r.value, r.negated
     if kind == "brand":
-        brand = d.norm(product["brand"])
+        brand = textnorm.norm(product["brand"])
         return (_verdict(brand in ((value,) if negated else value), negated), "brand") if brand else (UNKNOWN, None)
     if kind == "color":
         color = _color(_fact(product, "color") or "")
@@ -161,9 +170,39 @@ def check_product(product, r):
         return (UNKNOWN, None) if actual is None else (_verdict(actual is value), kind)
     if kind in ("certification", "certification_min"):
         return check_certification(_fact(product, "certification"), value, kind == "certification_min")
+    if kind == "riders_min":  # How many riders one intercom unit can connect.
+        riders = _fact(product, "riders_max")
+        if type(riders) is not int or product["category"] != "intercom":
+            return UNKNOWN, None
+        return _verdict(riders >= value), "riders_max"
+    if kind == "anti_fog":
+        # Only a Pinlock in the box stops fogging; readiness means buying it separately.
+        included = _fact(product, "pinlock_included")
+        return (OK, "pinlock_included") if included is True else (UNKNOWN, None)
+    if kind == "fitment":
+        return check_fitment(product.get("fitment") or [], value)
     # Fitment needs an exact make, model, variant and year, which a free-text
     # query cannot give yet. Unread words cannot be verified at all.
     return UNKNOWN, None
+
+
+def check_fitment(rows, wanted):
+    """Exact make, model and year, and the position when the row names one."""
+    make, model, year, position = wanted
+    if not model or year is None or not rows:
+        return UNKNOWN, None
+    key = queryplan.compact(model)
+    same = [r for r in rows if textnorm.norm(r["make"]) == textnorm.norm(make) and queryplan.compact(r["model"]) == key
+            and r["year_from"] <= year <= r["year_to"]]
+    unknown = False
+    for row in same:
+        if row["variant"] not in ("*", ""):
+            unknown = True  # A variant the query does not name.
+        elif row["position"] and position != row["position"]:
+            unknown |= position is None
+        else:
+            return OK, "fitment"
+    return (UNKNOWN, None) if unknown else (NO, "fitment")
 
 
 def check_variant(variant, r):
@@ -181,7 +220,15 @@ def check_variant(variant, r):
             return UNKNOWN
         return _verdict(variant["size"].upper() in r.value)
     stock = variant["stock_qty"]
-    return UNKNOWN if stock is None else _verdict(stock > 0)
+    if stock is None:
+        availability = variant.get("availability")
+        return UNKNOWN if availability is None else _verdict(availability == "in_stock")
+    return _verdict(stock > 0)
+
+
+def name_words(product):
+    return re.findall(r"[a-z0-9]+", textnorm.norm(" ".join((product["name"], product["brand"], product["model"],
+                                                    product.get("name_alt") or ""))))
 
 
 def verify(product, plan):
@@ -202,13 +249,15 @@ def verify(product, plan):
         if record("not_category:" + category, status, None if status == UNKNOWN else "category"):
             return NO, checks, None
     if plan.identifiers:
-        own = {queryplan.compact(product[k]) for k in ("sku", "ean", "model", "id") if product[k]}
-        own |= {queryplan.compact(v["sku"]) for v in product["variants"] if v["sku"]}
+        own = {queryplan.compact(product[k]) for k in ("sku", "ean", "model", "id", "mpn") if product.get(k)}
+        own |= {queryplan.compact(v[k]) for v in product["variants"] for k in ("sku", "ean", "mpn") if v.get(k)}
         for identifier in plan.identifiers:
             if record("identifier:" + identifier, _verdict(identifier in own), "sku"):
                 return NO, checks, None
     if plan.terms:
-        words = re.findall(r"[a-z0-9]+", d.norm(product["name"] + " " + product["brand"] + " " + product["model"]))
+        words = product.get("_words")
+        if words is None:  # Indexes build this once; a bare product dict computes it here.
+            words = name_words(product)
         for term in plan.terms:
             hit = term in words or (len(term) >= 4 and term.isalpha() and any(w.startswith(term) for w in words))
             if record("name:" + term, _verdict(hit), "name"):
@@ -224,7 +273,8 @@ def verify(product, plan):
 
     # A requested variant SKU restricts the choice to that variant.
     variants = product["variants"]
-    named = [v for v in variants if v["sku"] and queryplan.compact(v["sku"]) in plan.identifiers]
+    named = [v for v in variants if any(v.get(k) and queryplan.compact(v[k]) in plan.identifiers
+                                        for k in ("sku", "ean", "mpn"))] if plan.identifiers else []
     best = None
     for variant in named or variants or [None]:
         statuses = [check_variant(variant, r) for r in variant_requirements]
@@ -260,20 +310,31 @@ def _size_order(size):
 
 def _facets(confirmed):
     """Filter values that exist among the confirmed matches; unknown values are not offered."""
-    colors, brands, sizes, prices, stocked = set(), {}, set(), [], False
+    colors, brands, sizes, low, high, stocked = set(), {}, set(), None, None, False
     for product, _variant, _checks in confirmed:
-        colors.add(_color(_fact(product, "color") or ""))
-        if product["brand"]:
-            brands[d.norm(product["brand"])] = product["brand"]
-        for v in product["variants"]:
-            if v["size"]:
-                sizes.add(v["size"].upper())
-            if v["price_czk"] is not None:
-                prices.append(v["price_czk"])
-            stocked |= (v["stock_qty"] or 0) > 0
+        own = product.get("_facet")
+        if own is None:  # Computed once per product; the index is read-only.
+            own = product["_facet"] = _product_facet(product)
+        color, brand, own_sizes, own_low, own_high, own_stock = own
+        colors.add(color)
+        if brand:
+            brands[brand[0]] = brand[1]
+        sizes.update(own_sizes)
+        if own_low is not None:
+            low = own_low if low is None else min(low, own_low)
+            high = own_high if high is None else max(high, own_high)
+        stocked |= own_stock
     return {"colors": sorted(colors - {None}), "brands": [{"value": k, "label": brands[k]} for k in sorted(brands)],
-            "sizes": sorted(sizes, key=_size_order), "price_min": min(prices, default=None),
-            "price_max": max(prices, default=None), "in_stock": stocked}
+            "sizes": sorted(sizes, key=_size_order), "price_min": low, "price_max": high, "in_stock": stocked}
+
+
+def _product_facet(product):
+    prices = [v["price_czk"] for v in product["variants"] if v["price_czk"] is not None]
+    return (_color(_fact(product, "color") or ""),
+            (_brand_key(product["brand"]), product["brand"]) if product["brand"] else None,
+            frozenset(v["size"].upper() for v in product["variants"] if v["size"]),
+            min(prices, default=None), max(prices, default=None),
+            any((v["stock_qty"] or 0) > 0 or v.get("availability") == "in_stock" for v in product["variants"]))
 
 
 class Index:
@@ -283,15 +344,19 @@ class Index:
         self.dataset = dataset
         self.products = sorted(products, key=lambda p: p["id"])
         self.by_category, self.by_word, self.by_identifier = {}, {}, {}
-        brands = set()
+        brands, vehicles = set(), set()
         for i, p in enumerate(self.products):
+            for row in p.get("fitment") or ():
+                vehicles.add((row["make"], queryplan.compact(row["model"]), row["model"], textnorm.norm(row["make"])))
             self.by_category.setdefault(p["category"], []).append(i)
-            brand = d.norm(p["brand"])
+            brand = textnorm.norm(p["brand"])
             if brand:
                 brands.add(brand)
-            for word in set(re.findall(r"[a-z0-9]+", d.norm(p["name"] + " " + p["brand"] + " " + p["model"]))):
+            p["_words"] = name_words(p)
+            for word in set(p["_words"]):
                 self.by_word.setdefault(word, set()).add(i)
-            codes = [p["sku"], p["ean"], p["model"], p["id"]] + [v["sku"] for v in p["variants"]]
+            codes = [p["sku"], p["ean"], p["model"], p["id"], p.get("mpn")] + [
+                v.get(k) for v in p["variants"] for k in ("sku", "ean", "mpn")]
             for code in {queryplan.compact(c) for c in codes if c}:
                 if any(c.isdigit() for c in code):
                     self.by_identifier.setdefault(code, set()).add(i)
@@ -299,7 +364,7 @@ class Index:
         # Descriptions rank and retrieve; they never enter the vocabulary or verification.
         self.lexical = ranking.BM25(self.products)
         self.vocabulary = queryplan.Vocabulary(
-            frozenset(brands), frozenset(self.by_word), frozenset(self.by_identifier))
+            frozenset(brands), frozenset(self.by_word), frozenset(self.by_identifier), tuple(sorted(vehicles)))
 
     @classmethod
     def open(cls, path):
@@ -327,11 +392,15 @@ class Index:
             return range(len(self.products))
         return sorted(set.intersection(*(set(s) for s in sets)))
 
-    def search(self, query, limit=24, plan=None, scores=None, facets=False):
+    def search(self, query, limit=24, plan=None, scores=None, facets=False, extra=(), offset=0, sort=""):
         """plan and scores let the adaptive service pass its own reading and ordering;
-        every product is still verified here."""
+        every product is still verified here. extra: further requirements (UI filters)
+        checked only on products that already meet the plan; facets describe the plan
+        without them, so a filter can always be switched to another value."""
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("limit musí být 1–50.")
+        if type(offset) is not int or not 0 <= offset <= 2000:
+            raise ValueError("offset musí být 0–2000.")
         plan = plan or queryplan.parse(query, self.vocabulary)
         confirmed, unconfirmed, excluded_by = [], [], {}
         excluded = hidden_parts = 0
@@ -345,13 +414,24 @@ class Index:
                     if c["status"] == NO:
                         excluded_by[c["requirement"]] = excluded_by.get(c["requirement"], 0) + 1
                 continue
-            # Never offer a part by vehicle or bare category: fitment is unverified.
-            if product["category"] in knowledge.PART_CATEGORIES and (
-                    plan.vehicle or (part_query and not plan.identifiers)):
+            # A part is offered only by its exact code or by a verified fitment row.
+            fitted = any(c["requirement"].startswith("fitment:") and c["status"] == OK for c in checks)
+            if product["category"] in knowledge.PART_CATEGORIES and not fitted and (
+                    plan.vehicle or not plan.identifiers):
                 hidden_parts += 1
                 continue
             entry = (product, variant, checks)
             (confirmed if status == OK else unconfirmed).append(entry)
+        base = confirmed
+        if extra or sort:
+            plan = replace(plan, requirements=plan.requirements + tuple(extra), sort=sort or plan.sort)
+            narrowed, confirmed = confirmed, []
+            for product, _variant, _checks in narrowed:
+                status, checks, variant = verify(product, plan)
+                if status == OK:
+                    confirmed.append((product, variant, checks))
+                elif status == UNKNOWN:
+                    unconfirmed.append((product, variant, checks))
 
         if scores is None:
             scores = self.lexical.scores(ranking.query_tokens(plan),
@@ -380,10 +460,19 @@ class Index:
                     "url": product["url"], "source_type": product["source_type"],
                     "source_ref": product["source_ref"], "variant": variant, "checks": checks}
 
-        confirmed.sort(key=order)
-        unconfirmed.sort(key=order)
+        # Only the shown page needs an order; nsmallest equals sorted(...)[:n], ties included.
+        page = heapq.nsmallest(offset + limit, confirmed, key=order)
+        unconfirmed = heapq.nsmallest(limit, unconfirmed, key=order) + unconfirmed[limit:] \
+            if len(unconfirmed) > limit else sorted(unconfirmed, key=order)
         notices = []
-        if plan.vehicle or part_query:
+        fitted = [e for e in confirmed if any(c["requirement"].startswith("fitment:") and c["status"] == OK
+                                              for c in e[2])]
+        if fitted:
+            make, model, year, _position = plan.fit
+            notices.append(f"Kompatibilita ověřena podle tabulky v katalogu: {make} {model}, rok {year}.")
+            if self.dataset == knowledge.SYNTHETIC:
+                notices.append("Tabulka kompatibility je smyšlená (demo); o skutečných dílech nic neříká.")
+        elif plan.vehicle or part_query:
             notices.append("Kompatibilitu s vozidlem neumíme potvrdit; chybí ověřené vazby na přesnou variantu a rok.")
         elif any(e[0]["category"] in knowledge.PART_CATEGORIES for e in confirmed + unconfirmed):
             notices.append("Shoda identifikuje díl, neověřuje jeho kompatibilitu s vozidlem.")
@@ -399,10 +488,10 @@ class Index:
             message = "Žádná ověřená shoda. Níže jsou položky, u kterých některý požadavek nelze ověřit."
         else:
             message = "Žádná ověřená shoda. Podmínky jsme neuvolnili."
-        extra = {"facets": _facets(confirmed)} if facets else {}
-        return extra | {"schema_version": queryplan.SCHEMA_VERSION, "dataset": self.dataset,
+        described = {"facets": _facets(base) if base else None} if facets else {}
+        return described | {"schema_version": queryplan.SCHEMA_VERSION, "dataset": self.dataset,
                 "plan": plan.to_dict(), "message": message, "notices": notices,
-                "results": [item(e) for e in confirmed[:limit]],
+                "results": [item(e) for e in page[offset:offset + limit]], "offset": offset,
                 "unconfirmed": [item(e) for e in unconfirmed[:limit]],
                 "totals": {"confirmed": len(confirmed), "unconfirmed": len(unconfirmed),
                            "excluded_candidates": excluded, "hidden_parts": hidden_parts},

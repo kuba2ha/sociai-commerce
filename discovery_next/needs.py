@@ -10,7 +10,7 @@ import discovery as d
 import discovery_spell
 import hybrid_policy
 import need_parser
-from . import queryplan
+from . import language, queryplan, textnorm
 
 # Body part -> category. Feet come first: "prsty na nohou" are not hands.
 BODY = need_parser.BODY
@@ -35,15 +35,60 @@ def unread_words(plan):
     return [r.value for r in plan.requirements if r.kind == "unread"]
 
 
+def _deletions(word, depth):
+    out, layer = {word}, {word}
+    for _ in range(depth):
+        layer = {w[:i] + w[i + 1:] for w in layer for i in range(len(w))}
+        out |= layer
+    return out
+
+
+class _Near:
+    """Deletion index: every word within OSA distance r shares a form with at most r deletions.
+
+    Only narrows the candidates; the exact distance still decides, so results equal a full scan.
+    """
+
+    def __init__(self, words):
+        self.words = words
+        self.forms = {}
+        for word in words:
+            for form in _deletions(word, 2 if len(word) >= 6 else 1):
+                self.forms.setdefault(form, []).append(word)
+
+    def candidates(self, word, radius):
+        found = set()
+        for form in _deletions(word, radius):
+            found.update(self.forms.get(form, ()))
+        return found
+
+
+_NEAR = {}
+
+
+def _near(vocabulary):
+    key = id(vocabulary.names)
+    cached = _NEAR.get(key)
+    if cached is None or cached[0] is not vocabulary.names:
+        words = frozenset(LEXICON) | {w for w in vocabulary.names if w.isalpha() and len(w) >= 5} | {
+            w for w in language.SLOVAK if len(w) >= 5}
+        if len(_NEAR) > 16:
+            _NEAR.clear()
+        cached = _NEAR[key] = (vocabulary.names, _Near(words))
+    return cached[1]
+
+
 def repair(query, vocabulary, plan):
     """(corrected query, [(typed, meant)]) for words the plan could not read."""
-    words = set(LEXICON) | {w for w in vocabulary.names if w.isalpha() and len(w) >= 5}
+    index = _near(vocabulary)
+    words = index.words
     changes = []
     for word in unread_words(plan):
         if not word.isalpha() or len(word) < 5 or word in CONTEXT or word in words:
             continue
         radius = 2 if len(word) >= 8 else 1
-        near = sorted((discovery_spell.distance(word, c), c) for c in words if abs(len(c) - len(word)) <= radius)
+        near = sorted((discovery_spell.distance(word, c), c) for c in index.candidates(word, radius)
+                      if abs(len(c) - len(word)) <= radius)
         near = [(distance, c) for distance, c in near if distance <= radius]
         # Two equally close words mean we do not know which was meant.
         if near and (len(near) == 1 or near[1][0] > near[0][0]):
@@ -51,7 +96,7 @@ def repair(query, vocabulary, plan):
     if not changes:
         return query, []
     meant = dict(changes)
-    corrected = re.sub(r"[^\W\d_]+", lambda m: meant.get(d.norm(m[0]), m[0]), query)
+    corrected = re.sub(r"[^\W\d_]+", lambda m: meant.get(textnorm.norm(m[0]), m[0]), query)
     return corrected, changes
 
 
@@ -59,7 +104,7 @@ def read(query, plan, chosen=False):
     """None, ("ask", question, types to offer) or ("plan", plan with the need turned into requirements).
 
     chosen: the customer confirmed the product type in plan.categories."""
-    text = d.norm(query)
+    text = language.normalize(textnorm.norm(query))
     unread = unread_words(plan)
     if not unread:
         return None

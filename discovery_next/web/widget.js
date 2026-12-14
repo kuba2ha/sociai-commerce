@@ -4,6 +4,8 @@
 window.SociaiWidget = (function () {
   const PAGE = 24;
   const MAX = 50;
+  const LOADABLE = 480; // Progressive loading stops here; filters narrow the rest.
+  const COMPARE = 3;
   const SVG = "http://www.w3.org/2000/svg";
   // Category illustrations. They are drawings, never presented as product photos.
   const ICONS = {
@@ -26,7 +28,7 @@ window.SociaiWidget = (function () {
   };
   const ICON_FOR = { modular: "helmet", integral: "helmet", open: "helmet", offroad_helmet: "helmet", brake_pads: "part", chain_kit: "part", oil_filter: "part" };
   const CATEGORIES = [["Helmy", "helma", "helmet"], ["Bundy", "bunda", "jacket"], ["Kalhoty", "kalhoty", "pants"], ["Rukavice", "rukavice", "gloves"], ["Boty", "boty", "boots"], ["Interkomy", "interkom", "intercom"], ["Brašny a kufry", "brašna", "luggage"], ["Pláštěnky", "pláštěnka", "rainwear"]];
-  const EXAMPLES = ["mrznou mi prsty", "nepromokavá bunda do 4000", "výklopná helma do 5000 skladem", "černé rukavice velikost L"];
+  const EXAMPLES = ["Chci si povídat se spolujezdcem", "helma, ve které se nemlží plexi", "mrznou mi prsty", "nepromokavá bunda do 4000", "kufry na BMW R 1250 GS 2021", "černé rukavice velikost L"];
   const HEADINGS = {
     ambiguous_intent: "Potřebujeme to upřesnit",
     missing_attribute: "Tohle neumíme ověřit",
@@ -35,6 +37,7 @@ window.SociaiWidget = (function () {
     model_unavailable: "Takovému popisu teď nerozumíme"
   };
   const COLORS = { black: ["černá", "#1c1c1e"], white: ["bílá", "#ffffff"], blue: ["modrá", "#2357b5"], grey: ["šedá", "#8a8d93"], red: ["červená", "#b3261e"], green: ["zelená", "#2e7d46"], yellow: ["žlutá", "#e8c12c"], orange: ["oranžová", "#d9691c"] };
+  const AVAILABILITY = { in_stock: "Skladem", on_order: "Na objednávku", out_of_stock: "Není skladem" };
   const FILTER_OF = { price_max: "price_max", size: "size", color: "color", brand: "brand", in_stock: "stock" };
   let instances = 0;
 
@@ -66,6 +69,7 @@ window.SociaiWidget = (function () {
   const plural = (n, one, few, many) => n === 1 ? one : n >= 2 && n <= 4 ? few : many;
   const countText = n => n + " " + plural(n, "ověřený výrobek", "ověřené výrobky", "ověřených výrobků");
   const priceText = price => price === null || price === undefined ? "Cena neuvedena" : money(price);
+  const availText = v => (v.stock_qty === null || v.stock_qty === undefined) && v.availability ? AVAILABILITY[v.availability] : stockText(v.stock_qty);
   const stockText = qty => qty === null || qty === undefined ? "Dostupnost neuvedena" : qty > 0 ? "Skladem " + qty + " ks" : "Není skladem";
 
   function safeUrl(value) {
@@ -98,14 +102,17 @@ window.SociaiWidget = (function () {
   }
 
   function mount(host, options) {
-    const config = Object.assign({ endpoint: "/next/search", suggestEndpoint: "/next/suggest", stylesheet: "widget.css", accent: "#a8440f", theme: "auto", semantic: false, synthetic: false }, options);
+    const config = Object.assign({ endpoint: "/next/search", suggestEndpoint: "/next/suggest", stylesheet: "widget.css", accent: "#a8440f", theme: "auto", semantic: false, synthetic: false, images: false }, options);
+    // The versioned API pages with offset; the older route only accepts a larger limit.
+    const paged = config.endpoint.indexOf("/v1/") >= 0;
     const id = "sw" + (++instances);
     const root = host.attachShadow({ mode: "open" });
     const accent = /^#[0-9a-fA-F]{6}$/.test(config.accent) ? config.accent : "#a8440f";
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     let themeChoice = config.theme;
 
-    const state = { q: "", choose: "", drop: [], filters: {}, limit: PAGE };
+    const state = { q: "", choose: "", drop: [], filters: {}, limit: PAGE, offset: 0 };
+    const compared = new Map(); // Product id -> item, at most COMPARE.
     let data = null;
     let sequence = 0;
     let searchController = null;
@@ -132,7 +139,9 @@ window.SociaiWidget = (function () {
     const view = el("div", { class: "view" });
     const detail = el("dialog", { class: "detail", "aria-labelledby": id + "-detail-title" });
     const sheet = el("dialog", { class: "sheet", "aria-label": "Filtry" });
-    const wrapper = el("div", { class: "sw", hidden: true }, form, live, view, detail, sheet);
+    const compareDialog = el("dialog", { class: "detail compare-dialog", "aria-labelledby": id + "-compare-title" });
+    const compareBar = el("div", { class: "compare-bar", hidden: true });
+    const wrapper = el("div", { class: "sw", hidden: true }, form, live, view, compareBar, detail, sheet, compareDialog);
     const styles = el("link", { rel: "stylesheet", href: config.stylesheet });
     styles.addEventListener("load", () => { wrapper.hidden = false; });
     styles.addEventListener("error", () => { wrapper.hidden = false; });
@@ -257,20 +266,22 @@ window.SociaiWidget = (function () {
       clearButton.hidden = !input.value;
       cancelSuggest();
       if (!q) { input.focus(); return; }
-      Object.assign(state, { q, choose: "", drop: [], filters: {}, limit: PAGE });
+      Object.assign(state, { q, choose: "", drop: [], filters: {}, limit: PAGE, offset: 0 });
       run();
     }
     form.addEventListener("submit", event => { event.preventDefault(); submit(); });
 
     function parameters() {
       const query = new URLSearchParams({ mode: "adaptive", q: state.q, limit: String(state.limit) });
+      if (state.offset) query.set("offset", String(state.offset));
       if (state.choose) query.set("choose", state.choose);
       for (const item of state.drop) query.append("drop", item);
       for (const [name, value] of Object.entries(state.filters)) if (value) query.set(name, value);
       return query.toString();
     }
 
-    async function run(focusKey) {
+    async function run(focusKey, append) {
+      if (!append) state.offset = 0;
       const key = parameters();
       if (key === pendingKey) return; // The same request is already on its way.
       if (searchController) searchController.abort();
@@ -280,13 +291,21 @@ window.SociaiWidget = (function () {
       const keep = focusKey || focusedKey();
       view.setAttribute("aria-busy", "true");
       clearTimeout(loadingTimer);
-      loadingTimer = setTimeout(renderLoading, 180);
-      announce("Hledáme…");
+      if (!append) loadingTimer = setTimeout(renderLoading, 180);
+      announce(append ? "Načítáme další výrobky…" : "Hledáme…");
       try {
         const reply = await fetch(config.endpoint + "?" + key, { signal: searchController.signal });
         const body = await reply.json().catch(() => ({}));
         if (mine !== sequence) return;
         if (!reply.ok) throw new Error(body.error || "Server odpověděl chybou.");
+        if (append && data && body.status === "confirmed") {
+          const shown = data.results.length;
+          body.results = data.results.concat(body.results);
+          data = body;
+          render("product-" + (data.results[shown] || {}).id);
+          announce("Načteno dalších " + (data.results.length - shown) + ". Zobrazeno " + data.results.length + " z " + data.total_confirmed + ".");
+          return;
+        }
         data = body;
         render(keep);
       } catch (error) {
@@ -422,34 +441,91 @@ window.SociaiWidget = (function () {
       if (color) out.unshift(color.value);
       return out.slice(0, 3).map(text => text.charAt(0).toUpperCase() + text.slice(1));
     }
+    function mediaBox(item, note) {
+      const picture = config.images && item.images && item.images.length ? safeUrl(item.images[0]) : "";
+      if (picture) return el("div", { class: "media photo" }, el("img", { src: picture, alt: "", loading: "lazy", referrerpolicy: "no-referrer", decoding: "async" }));
+      return el("div", { class: "media" }, icon(ICON_FOR[item.category] || item.category), el("span", { class: "media-note", text: note }));
+    }
+    function whyLine(item) {
+      if (!item.why || !item.why.length) return null;
+      return el("p", { class: "why-line" }, icon("check"), el("span", { text: "Splňuje: " + item.why.join(" · ") }));
+    }
+    function toggleCompare(item) {
+      if (compared.has(item.id)) compared.delete(item.id);
+      else if (compared.size < COMPARE) compared.set(item.id, item);
+      else { announce("Porovnat lze nejvýše " + COMPARE + " výrobky."); return; }
+      const key = "compare-" + item.id;
+      render(key);
+    }
+    function compareButton(item) {
+      const on = compared.has(item.id);
+      return el("button", { type: "button", class: "compare-toggle", "aria-pressed": String(on), "data-key": "compare-" + item.id,
+        "aria-label": (on ? "Odebrat z porovnání: " : "Přidat do porovnání: ") + item.name, onclick: () => toggleCompare(item) },
+        on ? icon("check") : null, el("span", { text: on ? "V porovnání" : "Porovnat" }));
+    }
     function card(item) {
       const variant = item.variant || {};
       const prices = new Set(item.variants.map(v => v.price_czk).filter(p => p !== null));
       return el("li", { class: "card" },
-        el("div", { class: "media" }, icon(ICON_FOR[item.category] || item.category), el("span", { class: "media-note", text: "ilustrace" })),
+        mediaBox(item, "ilustrace"),
         el("div", { class: "body" },
           el("p", { class: "card-brand", text: item.brand || "Značka neuvedena" }),
           el("h3", {}, el("button", { type: "button", class: "name", text: item.name, "data-key": "product-" + item.id, "aria-haspopup": "dialog", onclick: () => openDetail(item) })),
           el("ul", { class: "badges" }, ...badges(item).map(text => el("li", { text }))),
-          el("p", { class: "availability" + (variant.stock_qty > 0 ? " in-stock" : "") }, (variant.size ? "Vel. " + variant.size + " · " : "") + stockText(variant.stock_qty)),
+          el("p", { class: "availability" + (variant.stock_qty > 0 || variant.availability === "in_stock" ? " in-stock" : "") }, (variant.size ? "Vel. " + variant.size + " · " : "") + availText(variant)),
           el("p", { class: "price" + (variant.price_czk === null || variant.price_czk === undefined ? " unknown" : ""), text: priceText(variant.price_czk) }),
-          prices.size > 1 ? el("p", { class: "hint", text: "Cena se liší podle velikosti" }) : null));
+          prices.size > 1 ? el("p", { class: "hint", text: "Cena se liší podle velikosti" }) : null,
+          whyLine(item),
+          compareButton(item)));
     }
+
+    function renderCompareBar() {
+      compareBar.hidden = compared.size === 0;
+      if (!compared.size) { compareBar.replaceChildren(); return; }
+      compareBar.replaceChildren(
+        el("p", { text: "K porovnání: " + compared.size + " z " + COMPARE }),
+        el("button", { type: "button", class: "primary", "data-key": "compare-open", disabled: compared.size < 2 ? true : null, onclick: openCompare, text: compared.size < 2 ? "Vyberte ještě jeden" : "Porovnat" }),
+        el("button", { type: "button", class: "link", "data-key": "compare-clear", text: "Zrušit výběr", onclick: () => { compared.clear(); render("title"); } }));
+    }
+    function openCompare() {
+      const items = [...compared.values()];
+      const labels = [];
+      for (const item of items) for (const fact of item.facts) if (!labels.includes(fact.label)) labels.push(fact.label);
+      const value = (item, label) => { const fact = item.facts.find(f => f.label === label); return fact ? fact.value : "neuvedeno"; };
+      const rows = [
+        ["Cena", item => priceText((item.variant || {}).price_czk)],
+        ["Dostupnost", item => availText(item.variant || {})],
+        ["Splňuje vaše podmínky", item => (item.why && item.why.length ? item.why.join(", ") : "–")],
+        ...labels.map(label => [label, item => value(item, label)])
+      ];
+      compareDialog.replaceChildren(el("div", { class: "detail-body" },
+        el("div", { class: "detail-head" },
+          el("h2", { id: id + "-compare-title", text: "Porovnání výrobků" }),
+          el("button", { type: "button", class: "icon-button", "aria-label": "Zavřít porovnání", onclick: () => compareDialog.close() }, icon("close"))),
+        el("div", { class: "table-wrap" }, el("table", { class: "compare" },
+          el("thead", {}, el("tr", {}, el("td", {}), ...items.map(item => el("th", { scope: "col", text: item.name })))),
+          el("tbody", {}, ...rows.map(([label, read]) => el("tr", {}, el("th", { scope: "row", text: label }),
+            ...items.map(item => el("td", { text: read(item) }))))))),
+        el("p", { class: "hint", text: "Jen údaje z katalogu. „neuvedeno“ znamená, že katalog hodnotu neuvádí – nedoplňujeme ji." })));
+      compareDialog.showModal();
+    }
+    compareDialog.addEventListener("close", () => restoreFocus("compare-open"));
+    compareDialog.addEventListener("click", event => { if (event.target === compareDialog) compareDialog.close(); });
 
     function openDetail(item) {
       const variant = item.variant || {};
       const url = safeUrl(item.url);
-      const why = data && data.status === "confirmed" ? data.chips : [];
+      const why = item.why && item.why.length ? item.why.map(label => ({ label })) : data && data.status === "confirmed" ? data.chips : [];
       const close = () => detail.close();
       detail.replaceChildren(el("div", { class: "detail-body" },
         el("div", { class: "detail-head" },
           el("div", {}, el("p", { class: "card-brand", text: item.brand || "Značka neuvedena" }), el("h2", { id: id + "-detail-title", text: item.name }), el("p", { class: "hint", text: "Kód " + item.sku })),
           el("button", { type: "button", class: "icon-button", "aria-label": "Zavřít detail", onclick: close }, icon("close"))),
         el("div", { class: "detail-summary" },
-          el("div", { class: "media" }, icon(ICON_FOR[item.category] || item.category), el("span", { class: "media-note", text: "ilustrace kategorie" })),
+          mediaBox(item, "ilustrace kategorie"),
           el("div", {},
             el("p", { class: "price", text: priceText(variant.price_czk) }),
-            el("p", { class: "availability" + (variant.stock_qty > 0 ? " in-stock" : ""), text: (variant.size ? "Vel. " + variant.size + " · " : "") + stockText(variant.stock_qty) }),
+            el("p", { class: "availability" + (variant.stock_qty > 0 || variant.availability === "in_stock" ? " in-stock" : ""), text: (variant.size ? "Vel. " + variant.size + " · " : "") + availText(variant) }),
             url ? el("a", { class: "primary", href: url, rel: "noopener noreferrer", target: "_blank", text: "Zobrazit v obchodě" }) : el("p", { class: "hint", text: "Odkaz na výrobek v katalogu není." }))),
         why.length ? el("section", {}, el("h3", { text: "Ověřeno pro vaše hledání" }), el("ul", { class: "why" }, ...why.map(c => el("li", {}, icon("check"), el("span", { text: c.label }))))) : null,
         el("section", {}, el("h3", { text: "Parametry z katalogu" }),
@@ -457,7 +533,7 @@ window.SociaiWidget = (function () {
           el("p", { class: "hint", text: "Co tu chybí, katalog neuvádí. Certifikaci ani kompatibilitu nedomýšlíme." })),
         item.variants.length ? el("section", {}, el("h3", { text: "Varianty" }), el("div", { class: "table-wrap" }, el("table", {},
           el("thead", {}, el("tr", {}, ...["Velikost", "Cena", "Sklad"].map(t => el("th", { scope: "col", text: t })))),
-          el("tbody", {}, ...item.variants.map(v => el("tr", {}, el("td", { text: v.size || "–" }), el("td", { text: priceText(v.price_czk) }), el("td", { text: stockText(v.stock_qty) }))))))) : null));
+          el("tbody", {}, ...item.variants.map(v => el("tr", {}, el("td", { text: v.size || "–" }), el("td", { text: priceText(v.price_czk) }), el("td", { text: v.stock_qty === null && v.availability ? AVAILABILITY[v.availability] : stockText(v.stock_qty) }))))))) : null));
       detail.dataset.opener = "product-" + item.id;
       detail.showModal();
     }
@@ -465,6 +541,11 @@ window.SociaiWidget = (function () {
     detail.addEventListener("click", event => { if (event.target === detail) detail.close(); });
 
     function answer(option) {
+      // An answer that adds words (a rider count) extends the customer's own text; nothing is removed.
+      if (option.query && option.query !== state.q && option.query.indexOf(state.q.replace(/[\s.?!]+$/, "")) === 0) {
+        state.q = option.query;
+        input.value = option.query;
+      }
       state.choose = option.choose;
       state.drop = option.drop;
       state.filters = {};
@@ -473,7 +554,7 @@ window.SociaiWidget = (function () {
     function clarification() {
       const options = data.suggestions.map((option, i) => el("li", {},
         el("button", { type: "button", class: "answer", "data-key": "answer-" + i, onclick: () => answer(option) },
-          el("span", { class: "answer-label", text: "Ano, hledám " + option.label }),
+          el("span", { class: "answer-label", text: option.answer || "Ano, hledám " + option.label }),
           el("span", { class: "answer-meta", text: countText(option.verified_count) }),
           option.confirmation ? el("span", { class: "answer-note", text: option.confirmation }) : null)));
       const relax = data.relax;
@@ -519,6 +600,8 @@ window.SociaiWidget = (function () {
       const panel = filterPanel("-side");
       const corrections = data.understood.corrections;
       const parts = [];
+      if (data.intents && data.intents.length && confirmed)
+        parts.push(el("p", { class: "understood" }, el("span", { class: "understood-label", text: "Rozumíme vám takto: " }), el("span", { text: "hledáte " + data.intents.join(" a ") + "." })));
       if (corrections.length) parts.push(el("p", { class: "correction", text: "Opravili jsme překlep: " + corrections.map(c => "„" + c.from + "“ → „" + c.to + "“").join(", ") }));
       parts.push(chipBar());
       if (!confirmed) parts.push(clarification());
@@ -527,9 +610,13 @@ window.SociaiWidget = (function () {
         if (confirmed) {
           results.append(el("ul", { class: "grid" }, ...data.results.map(card)));
           if (data.results.length < data.total_confirmed) {
+            const more = paged ? data.results.length < LOADABLE : state.limit < MAX;
             results.append(el("div", { class: "more" },
-              el("p", { class: "hint", text: "Zobrazeno " + data.results.length + " z " + data.total_confirmed + (state.limit >= MAX ? ". Upřesněte hledání filtry." : "") }),
-              state.limit < MAX ? el("button", { type: "button", class: "secondary", "data-key": "more", text: "Zobrazit další", onclick: () => { state.limit = MAX; run("title"); } }) : null));
+              el("p", { class: "hint", text: "Zobrazeno " + data.results.length + " z " + data.total_confirmed + (more ? "" : ". Upřesněte hledání filtry.") }),
+              more ? el("button", { type: "button", class: "secondary", "data-key": "more", text: "Načíst další", onclick: () => {
+                if (paged) { state.offset = data.results.length; state.limit = PAGE; run("more", true); }
+                else { state.limit = MAX; run("title"); }
+              } }) : null));
           }
         }
         const toolbar = el("div", { class: "toolbar" },
@@ -543,6 +630,7 @@ window.SociaiWidget = (function () {
       if (!config.semantic && !confirmed) notices.push("Rozšířené porozumění popisům je vypnuté, hledáme podle pravidel.");
       if (notices.length) parts.push(el("ul", { class: "notices" }, ...notices.map(text => el("li", { text }))));
       view.replaceChildren(...parts.filter(Boolean));
+      renderCompareBar();
       renderSheet(sheet.open ? filterPanel("-sheet") : null);
       restoreFocus(focusKey);
       announce(confirmed ? countText(data.total_confirmed) : data.message + " " + (data.question === data.message ? "" : data.question));

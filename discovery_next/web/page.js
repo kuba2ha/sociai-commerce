@@ -18,7 +18,9 @@
     theme: config.theme,
     semantic: config.semantic,
     synthetic: config.dataset === "synthetic",
-    stylesheet: "/next/demo/widget.css"
+    stylesheet: "/next/demo/widget.css",
+    endpoint: config.api === "v1" ? "/next/v1/search" : "/next/search",
+    suggestEndpoint: config.api === "v1" ? "/next/v1/suggest" : "/next/suggest"
   });
 
   function show(theme) {

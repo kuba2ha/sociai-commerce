@@ -8,32 +8,46 @@ The default mode stays unchanged.
 
 --demo is a third opt-in: the sandbox page on /next/demo and its lexical
 autocomplete on /next/suggest. Without it those paths do not exist.
+
+Versioned API (0.6.0), on for --adaptive/--semantic/--demo:
+  GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=
+  GET /next/v1/suggest?q=     GET /next/v1/status     GET /next/v1/metrics (only with --metrics)
+With --tenants FILE every v1 call names its shop (X-Sociai-Tenant) and its
+publishable key (X-Api-Key); each shop has its own database, origins and rate
+limit. Without it there is one local tenant and no key. Still loopback only.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import sys
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import VERSION, adaptive, complete, demo, knowledge, semantic
+from . import VERSION, adaptive, complete, demo, knowledge, semantic, tenancy
 from .search import Index
 
 PORT = 8791
 FILTERS = ("price_max", "size", "color", "brand", "stock", "sort")
+V1_ROUTES = ("/next/v1/search", "/next/v1/suggest", "/next/v1/status", "/next/v1/metrics")
 
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, data, status=200):
-        self.send(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", status)
+    def reply(self, data, status=200, headers=()):
+        self.status = status
+        self.send(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", status, headers)
 
-    def send(self, body, content_type, status=200):
+    def send(self, body, content_type, status=200, headers=()):
+        self.status = status
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in tuple(headers) + getattr(self, "cors", ()):
+            self.send_header(name, value)
         if content_type.startswith("text/html"):
             self.send_header("Content-Security-Policy", demo.CSP)
             self.send_header("Referrer-Policy", "no-referrer")
@@ -46,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         brand, completer = self.server.demo
         if url.path == demo.CONFIG_PATH:
-            self.reply(brand | {"dataset": self.server.index.dataset,
+            self.reply(brand | {"dataset": self.server.index.dataset, "api": "v1",
                                 "semantic": self.server.adaptive.semantic is not None})
         elif url.path == "/next/suggest":
             self.reply(completer.suggest(urllib.parse.parse_qs(url.query).get("q", [""])[0]))
@@ -62,13 +76,22 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
         origin = self.headers.get("Origin", "")
-        return self.headers.get("Host", "") in hosts and origin in ("",) + tuple("http://" + h for h in hosts)
+        self.local_origin = origin in ("",) + tuple("http://" + h for h in hosts)
+        if self.headers.get("Host", "") not in hosts:
+            return False
+        # A tenant's own shop origin is checked per tenant on v1 routes.
+        return self.local_origin or (self.server.tenants is not None and self.path.startswith("/next/v1/"))
 
     def do_GET(self):
-        if not self.allowed():
-            return self.reply({"error": "Pouze localhost."}, 403)
+        started = time.perf_counter()
+        self.status, route = 500, "other"
         try:
+            if not self.allowed():
+                return self.reply({"error": "Pouze localhost."}, 403)
             url = urllib.parse.urlsplit(self.path)
+            route = url.path if url.path in V1_ROUTES + ("/next/search", "/next/status") else "other"
+            if url.path.startswith("/next/v1/"):
+                return self.v1(url)
             index = self.server.index
             if url.path == "/next/status":
                 return self.reply({"version": VERSION, "dataset": index.dataset,
@@ -100,6 +123,91 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"error": str(error)}, 400)
         except Exception:
             return self.reply({"error": "Interní chyba."}, 500)
+        finally:
+            if self.server.metrics is not None:
+                self.server.metrics.observe(route, self.status, (time.perf_counter() - started) * 1000)
+
+    def tenant(self):
+        """(tenant, error reply) for a v1 call."""
+        tenants = self.server.tenants
+        if tenants is None:
+            return self.server.local, None
+        tenant = tenants.get(self.headers.get("X-Sociai-Tenant", ""))
+        if tenant is None or not tenant.accepts(self.headers.get("X-Api-Key", "")):
+            return None, ({"error": "Neplatný klient nebo klíč."}, 401)
+        origin = self.headers.get("Origin", "")
+        if origin and not self.local_origin:
+            if origin not in tenant.origins:
+                return None, ({"error": "Tento původ není povolen."}, 403)
+            self.cors = (("Access-Control-Allow-Origin", origin), ("Vary", "Origin"))
+        return tenant, None
+
+    def v1(self, url):
+        if self.server.local is None and self.server.tenants is None:
+            return self.reply({"error": "Nenalezeno"}, 404)
+        if url.path == "/next/v1/metrics":
+            if self.server.metrics is None or not self.local_origin:
+                return self.reply({"error": "Nenalezeno"}, 404)
+            return self.reply(self.server.metrics.snapshot(self.server.cache))
+        tenant, error = self.tenant()
+        if error:
+            return self.reply(*error)
+        client = self.client_address[0]
+        if not self.server.limiter.allow((tenant.id, client), tenant.rate, tenant.burst):
+            return self.reply({"error": "Příliš mnoho dotazů. Zkuste to za chvíli."}, 429, (("Retry-After", "5"),))
+        tenant.reload()
+        service = tenant.service
+        params = urllib.parse.parse_qs(url.query, max_num_fields=40)
+        if url.path == "/next/v1/status":
+            return self.reply({"version": VERSION, "api": "v1", "tenant": tenant.id,
+                               "dataset": service.index.dataset, "products": len(service.index.products),
+                               "generation": tenant.generation, "read_only": True})
+        if url.path == "/next/v1/suggest":
+            text = tenancy.clean_query(params.get("q", [""])[0])
+            completer = self.server.completers.get((tenant.id, tenant.generation))
+            if completer is None:
+                completer = complete.Completer(service)
+                self.server.completers = {(tenant.id, tenant.generation): completer}
+            return self.reply(completer.suggest(text))
+        if url.path != "/next/v1/search":
+            return self.reply({"error": "Nenalezeno"}, 404)
+        query = tenancy.clean_query(params.get("q", [""])[0])
+        limit, offset = (params.get(k, [d])[0] for k, d in (("limit", "24"), ("offset", "0")))
+        if not (limit.isascii() and limit.isdigit() and offset.isascii() and offset.isdigit()):
+            raise ValueError("limit a offset musí být čísla.")
+        drop = params.get("drop", [])
+        if len(drop) > 12 or any(len(item) > 60 for item in drop):
+            raise ValueError("Příliš mnoho vypuštěných podmínek.")
+        choose = params.get("choose", [""])[0]
+        filters = {key: params[key][0] for key in FILTERS if key in params}
+        key = (tenant.id, tenant.generation, query, limit, offset, choose, tuple(drop), tuple(sorted(filters.items())))
+        body = self.server.cache.get(key)
+        if body is None and self.server.pool is not None and tenant is self.server.local:
+            body = self.server.pool.submit(_work, query, int(limit), choose, tuple(drop), filters,
+                                           int(offset)).result(timeout=60)
+            self.server.cache.put(key, body)
+        if body is None:
+            public, internal = service.respond(query, int(limit), choose=choose, drop=drop, filters=filters,
+                                               offset=int(offset))
+            if self.server.diagnostics:
+                public = public | {"diagnostics": internal}
+            body = json.dumps(public, ensure_ascii=False).encode()
+            self.server.cache.put(key, body)  # Encoded once; a repeated query only copies bytes.
+        return self.send(body, "application/json; charset=utf-8")
+
+    def do_OPTIONS(self):
+        """CORS preflight for a tenant's own shop origin; nothing else is answered."""
+        origin = self.headers.get("Origin", "")
+        tenants = self.server.tenants or {}
+        port = self.server.server_address[1]
+        if (self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}") and
+                self.path.split("?")[0] in V1_ROUTES and any(origin in t.origins for t in tenants.values())):
+            self.cors = (("Access-Control-Allow-Origin", origin), ("Vary", "Origin"),
+                         ("Access-Control-Allow-Methods", "GET"),
+                         ("Access-Control-Allow-Headers", "X-Api-Key, X-Sociai-Tenant"),
+                         ("Access-Control-Max-Age", "600"))
+            return self.send(b"", "text/plain; charset=utf-8", 204)
+        return self.reply({"error": "Nenalezeno"}, 404)
 
     def refuse(self):
         self.reply({"error": "Pouze čtení."}, 405)
@@ -110,12 +218,56 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(index, port=PORT, service=None, diagnostics=False, brand=None):
+_WORKER = None
+
+
+def _start_worker(db):
+    """Each worker process holds its own read-only index (rules only)."""
+    global _WORKER
+    _WORKER = adaptive.Adaptive(Index.open(db))
+
+
+def _work(query, limit, choose, drop, filters, offset):
+    """Encoded JSON, so the HTTP process only forwards bytes. A bad request becomes the same 400 reply."""
+    try:
+        public = _WORKER.respond(query, limit, choose=choose, drop=drop, filters=filters, offset=offset)[0]
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    return json.dumps(public, ensure_ascii=False).encode()
+
+
+class Server(ThreadingHTTPServer):
+    # The listen backlog is fixed when the socket opens; the default of 5 made bursts
+    # of new connections wait for the client's TCP retry (about 0.5 s on Windows).
+    request_queue_size = 128
+    daemon_threads = True
+
+
+class Local:
+    """The single tenant of a server started with --db: no key, local origins only."""
+    id, generation, rate, burst = "local", 1, 50.0, 200
+
+    def __init__(self, service):
+        self.service = service
+
+    def reload(self):
+        return False
+
+
+def make_server(index, port=PORT, service=None, diagnostics=False, brand=None, tenants=None, metrics=False,
+                cache_size=2048):
     """brand: validated settings that switch the demo sandbox on; needs a service."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = Server(("127.0.0.1", port), Handler)
     server.index = index
     server.adaptive, server.diagnostics = service, diagnostics
     server.demo = None if brand is None or service is None else (brand, complete.Completer(service))
+    server.tenants = tenants
+    server.local = Local(service) if service is not None and tenants is None else None
+    server.limiter = tenancy.RateLimiter()
+    server.cache = tenancy.ResponseCache(cache_size)
+    server.metrics = tenancy.Metrics() if metrics else None
+    server.completers = {}
+    server.pool = None
     return server
 
 
@@ -128,6 +280,13 @@ def main(argv=None):
     parser.add_argument("--diagnostics", action="store_true", help="developer only: add routes and similarities")
     parser.add_argument("--demo", action="store_true", help="local UI sandbox on /next/demo (implies --adaptive)")
     parser.add_argument("--brand", type=Path, default=demo.BRAND, help="brand settings JSON for --demo")
+    parser.add_argument("--tenants", type=Path, help="tenants.json: per-shop databases, keys and limits (v1)")
+    parser.add_argument("--metrics", action="store_true", help="counts and latency on /next/v1/metrics")
+    parser.add_argument("--cache", type=int, default=2048, help="answers kept in memory (0 = off)")
+    parser.add_argument("--local-rate", type=float, default=Local.rate,
+                        help="requests per second for the local tenant (all loopback clients share it)")
+    parser.add_argument("--workers", type=int, default=0,
+                        help="v1 searches in N processes (rules only; each holds its own index in memory)")
     args = parser.parse_args(argv)
     if os.environ.get("SOCIAI_NEXT") != "1":
         print('Discovery Next je vypnutý. Zapnutí v PowerShellu: $env:SOCIAI_NEXT = "1"')
@@ -142,6 +301,7 @@ def main(argv=None):
         except (OSError, ValueError) as error:
             print(f"Nastavení značky nelze načíst: {error}")
             return 2
+    started = time.perf_counter()
     index = Index.open(args.db)
     service = None
     if args.adaptive or args.semantic or args.demo:
@@ -152,15 +312,40 @@ def main(argv=None):
             except semantic.Unavailable as error:
                 print(f"Sémantika není k dispozici, běží jen pravidla: {error}", flush=True)
         service = adaptive.Adaptive(index, ranker)
-    server = make_server(index, args.port, service, args.diagnostics, brand)
+    tenants = None
+    if args.tenants:
+        try:
+            tenants = tenancy.load_tenants(args.tenants, lambda db: adaptive.Adaptive(Index.open(db)))
+        except (OSError, ValueError, KeyError) as error:
+            print(f"Konfiguraci klientů nelze načíst: {error}")
+            return 2
+    server = make_server(index, args.port, service, args.diagnostics, brand, tenants, args.metrics, args.cache)
+    if server.local is not None:
+        if not 1 <= args.local_rate <= 100000:
+            print("--local-rate musí být 1–100000 dotazů za sekundu.")
+            return 2
+        # Instance attributes: the class defaults stay for every other server.
+        server.local.rate, server.local.burst = args.local_rate, max(Local.burst, int(args.local_rate))
+    if args.workers:
+        if not 1 <= args.workers <= 32 or tenants or args.semantic or service is None:
+            print("--workers potřebuje --adaptive, 1–32 procesů, bez --tenants a bez --semantic.")
+            return 2
+        server.pool = concurrent.futures.ProcessPoolExecutor(args.workers, initializer=_start_worker,
+                                                             initargs=(str(args.db),))
+        # Start every worker now, so the first customers do not wait for index loading.
+        list(server.pool.map(_work, ["rukavice"] * args.workers, [1] * args.workers, [""] * args.workers,
+                             [()] * args.workers, [{}] * args.workers, [0] * args.workers))
     page = "demo" if args.demo else "status"
-    print(f"Discovery Next: http://127.0.0.1:{args.port}/next/{page}", flush=True)
+    print(f"Discovery Next: http://127.0.0.1:{args.port}/next/{page} "
+          f"(index {len(index.products)} výrobků za {time.perf_counter() - started:.1f} s)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        if server.pool is not None:
+            server.pool.shutdown(cancel_futures=True)
     return 0
 
 

@@ -7,7 +7,7 @@ only when every typed word belongs to the product's own name or code.
 import re
 
 import discovery as d
-from . import labels, queryplan
+from . import labels, queryplan, textnorm
 
 # Phrases the rules or need slots understand. Shown with a count only when one is verified.
 TERMS = (
@@ -18,13 +18,15 @@ TERMS = (
     "černá", "bílá", "modrá", "šedá", "červená", "textilní", "kožené", "dámské", "pánské", "dětské",
     "s Pinlockem", "se sluneční clonou",
     "mrznou mi prsty", "mrznou mi ruce", "zebou mě ruce", "potím se",
+    "povídat si se spolujezdcem", "interkom pro 2 jezdce", "interkom pro 4 jezdce", "helma proti mlžení",
+    "letní bunda", "zimní rukavice", "zimní boty", "kufry na motorku", "nepromokavé kalhoty do deště",
 )
 MAX_COUNTED = 5000  # Counting runs a search per candidate; a large catalogue needs an index instead.
 MAX_TEXT = 100
 
 
 def _norm(text):
-    return d.norm(text)
+    return textnorm.norm(text)
 
 
 class Completer:

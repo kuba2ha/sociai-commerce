@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 
 import discovery as d
 import hybrid_policy
+from . import language, textnorm
 from .knowledge import HELMETS
 
 SCHEMA_VERSION = 1
@@ -26,7 +27,7 @@ class Requirement:
         if self.kind in ("price_max", "price_min"):
             value = f"{value[0]:g}{'_strict' if value[1] else ''}"
         elif isinstance(value, tuple):
-            value = ",".join(value)
+            value = ",".join(str(v) for v in value if v not in (None, ""))
         return f"{'not_' if self.negated else ''}{self.kind}:{value}"
 
 
@@ -41,6 +42,9 @@ class QueryPlan:
     sort: str = "relevance"
     vehicle: str = ""
     schema_version: int = SCHEMA_VERSION
+    text: str = ""          # normalized reading (Slovak mapped to Czech); search words come from here
+    intents: tuple = ()     # Czech labels of understood purchase intents
+    fit: tuple = ()         # (make, model, year, position) when a vehicle is named
 
     def anchored(self):
         """Something recognised to search by; unread words alone are not enough."""
@@ -59,11 +63,12 @@ class Vocabulary:
     brands: frozenset = frozenset()
     names: frozenset = frozenset()
     identifiers: frozenset = frozenset()
+    vehicles: tuple = ()  # ((make, model key, model, make key), ...) from verified fitment rows
 
 
 def compact(text):
     """Exact identifier form: only case, diacritics and separators are ignored."""
-    return re.sub(r"[^a-z0-9]", "", d.norm(text))
+    return re.sub(r"[^a-z0-9]", "", textnorm.norm(text))
 
 
 HELMET_WORD = r"(?:helm\w*|prilb\w*)"
@@ -148,7 +153,7 @@ UNRESOLVED_NEGATION = frozenset("bez nechci krome mimo nikoli nikoliv neni nejso
 JOINER = re.compile(r" *(?:(?:a|i|ani|nebo) +)?")
 # Words allowed between a negator and its target.
 BRIDGE = r"(?:(?:v|ve|z|ze|barve|barvy|barvu|barva|znacka|znacky|znacku|zadn\w*) )*"
-WATER = re.compile(r"(?:do )?(?:dest[ei]?\w*)|(?:na )?prsi|prset|nepromok\w*|nepromoc\w*|nezmok\w*|"
+WATER = re.compile(r"(?:i )?(?:kdyz|az|at) (?:prsi|leje)|(?:do )?(?:dest[ei]?\w*)|(?:na )?prsi|prset|nepromok\w*|nepromoc\w*|nezmok\w*|"
                    r"promok\w*|promaca\w*|vodotesn\w*|vodeodol\w*|vodoodol\w*|waterproof|water[ -]?resist\w*")
 ECE_EXACT = re.compile(r"(?:(?:un )?ece[ -]?(?:r[ -]?)?)?22[.,\-]0([56])")
 EN_EXACT = re.compile(r"en[ -]?(17092|13594|13634|1621)(?:-(\d))?(?::\d{4})?"
@@ -160,7 +165,7 @@ def certification_key(text):
 
     The whole text must be the claim: "ready for", "pending" or "without" do not parse.
     """
-    text = d.norm(text).strip()
+    text = textnorm.norm(text).strip()
     if text == "ece":
         return ("ece", None, None)
     m = ECE_EXACT.fullmatch(text)
@@ -175,13 +180,18 @@ CERTIFICATION = re.compile(r"\b(?:ece[ -]?)?22[.,]0[56]\b|\bece\b|\ben ?(?:17092
 # "At least AA" asks for something else than "AA".
 MINIMUM_BEFORE = re.compile(r"\b(?:alespon|aspon|minimalne|min|nejmene)(?: (?:s|se))? *$")
 MINIMUM_AFTER = re.compile(r" *(?:(?:a|nebo) )?(?:vyssi|lepsi)\b")
-# A vehicle makes part choice safety relevant; no fitment can be confirmed yet.
+MAKES = (("yamah", "Yamaha"), ("hond", "Honda"), ("kawasaki", "Kawasaki"), ("suzuki", "Suzuki"),
+         ("ktm", "KTM"), ("ducati", "Ducati"), ("bmw", "BMW"), ("triumph", "Triumph"), ("aprili", "Aprilia"),
+         ("harley", "Harley-Davidson"), ("husqvarn", "Husqvarna"), ("benelli", "Benelli"),
+         ("cf", "CFMOTO"), ("kymco", "Kymco"), ("piaggio", "Piaggio"), ("vespa", "Vespa"), ("jawa", "Jawa"),
+         ("simson", "Simson"))
+# A vehicle makes part choice safety relevant; only exact fitment rows confirm anything.
 VEHICLE = re.compile(r"\b(?:yamah\w*|hond[auy]|kawasaki|suzuki|ktm|ducati|bmw|triumph\w*|aprili\w*|harley\w*|"
                      r"husqvarn\w*|benelli|cf ?moto|kymco|piaggio|vespa|jawa|simson|mt[ -]?0?\d|cb[ -]?\d{3}\w*)\b")
 PRICE = re.compile(r"\b(do|max|maximalne|nejvyse|pod|od|nad|alespon|minimalne) "
                    r"(\d{1,3}(?:[ .]\d{3})+|\d+(?:[.,]\d+)?)(?![\d])( ?(?:tisic\w*|tis|k)\b)?( ?(?:kc|czk|korun\w*)\b)?"
                    r"(?! *(?:kg|g|gramu|gram|cm|mm|km|db|l|w|ah|eur\w*|usd|dolar\w*)\b)")
-SIZE = re.compile(r"\b(?:velikost\w*|vel\.?) ?(xxxl|xxl|3xl|2xl|xl|xs|s|m|l|[34]\d|5\d|6\d)\b|\b(xxxl|xxl|3xl|2xl|xl|xs)\b")
+SIZE = re.compile(r"\b(?:velikost\w*|vel\.?)\s*(xxxl|xxl|3xl|2xl|xl|xs|s|m|l|[34]\d|5\d|6\d)\b|\b(xxxl|xxl|3xl|2xl|xl|xs)\b")
 NO_STOCK_NEEDED = re.compile(r"\b(?:i neskladem|nemusi byt skladem)\b")
 STOCK = re.compile(r"\b(?:skladem|na sklade|ihned)\b")
 # Sorting preferences, not constraints.
@@ -192,7 +202,9 @@ FILLER = frozenset("""a ahoj ale bude by byt cena cenu ceny chci chtel chtela co
 dobrou doporuc doporucte hledam i je jsem jsou kc korun ktera ktere ktery mam mate me mi mne moc moto
 motorce motorku motorky motorkarskou motorkarska motorkarske motorkarsky na najdi nebo neco nejaka
 nejake nejaky nejakou porad poradit poradte potrebovala potreboval potrebuju potrebuji pro prosim s se
-shanim ukaz ukazte v ve z za""".split())
+shanim ukaz ukazte v ve z za si jezdim jezdime jezdit jedu jezdi ktera ktere ktery kterou bych byste
+rad rada novou novy nove vas jake jaky jaka zajima sehnat koupit kupit den muj moji moje mou svou jako
+nejlepe hledame tak chodim chodime""".split())
 
 
 def _blank(text, start, end):
@@ -232,11 +244,13 @@ def _negated_spans(text, targets):
 def parse(query, vocabulary=Vocabulary()):
     if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
         raise ValueError("Dotaz musí mít 1–500 znaků.")
-    text = d.norm(query).replace("€", " eur ").replace("$", " usd ")
+    text = textnorm.norm(query).replace("€", " eur ").replace("$", " usd ")
     text = " " + re.sub(r"[^\w.,\-/°+ ]", " ", text) + " "
     text = re.sub(r"(?<!\d)[.,]|[.,](?!\d)", " ", text)
+    text = " " + language.normalize(text.strip()) + " "
+    read = " ".join(text.split())
     requirements, identifiers, terms = [], [], []
-    sort, vehicle = "relevance", ""
+    sort, vehicle, fit, intent_labels, intent_category = "relevance", "", (), [], None
 
     def add(kind, value, source, negated=False):
         requirements.append(Requirement(kind, value, source.strip(), negated))
@@ -256,10 +270,47 @@ def parse(query, vocabulary=Vocabulary()):
             text = _blank(text, start, m.end())
 
     found = VEHICLE.search(text)
-    if found:
-        vehicle = found[0]
-        add("fitment", vehicle, vehicle)
+    makes = [m for m in VEHICLE.finditer(text)]
+    if makes:  # "do KTM", "na Hondu", "pro BMW": the preposition belongs to the vehicle.
+        before = re.search(r"\b(?:do|na|pro|k|ke|ku)\s+(?:moji |muj |moje |svou |svoji )?$", text[:makes[0].start()])
+        if before:
+            text = _blank(text, before.start(), before.end())
+    make = next((name for m in makes for key, name in MAKES if m[0].startswith(key)), "")
+    known = [(v[1], (v[0], v[2])) for v in vocabulary.vehicles if not make or v[0] == make]
+    hit = language.find_model(text, known)
+    if found or hit:
+        if hit:
+            (make, model), start, end = hit[0], hit[1], hit[2]
+            text = _blank(text, start, end)
+        else:
+            model = ""
         text = VEHICLE.sub(lambda m: " " * len(m[0]), text)
+        if not hit and make:
+            # Model words of an unknown vehicle are part of the vehicle, never a product code.
+            after = makes[0].end()
+            for m in re.finditer(r" +([a-z0-9-]+)", text[after:]):
+                token, start = m[1], after + m.start(1)
+                if text[after:start].strip() or language.YEAR.fullmatch(token) or not (
+                        any(c.isdigit() for c in token) or len(token) <= 3) or token in FILLER:
+                    break
+                text = _blank(text, start, start + len(token))
+                after = start + len(token)
+        year_m = language.YEAR.search(text)
+        year = int(year_m[1]) if year_m else None
+        if year_m:
+            text = _blank(text, year_m.start(), year_m.end())
+        position = None
+        for side, pattern in (("front", language.FRONT), ("rear", language.REAR)):
+            if pattern.search(text):
+                position = side if position is None else "both"
+                text = pattern.sub(lambda m: " " * len(m[0]), text)
+        vehicle = " ".join(part for part in (make, model) if part) or found[0]
+        fit = (make, model, year, None if position == "both" else position)
+        add("fitment", fit, vehicle + (f" {year}" if year else ""))
+
+    for m in list(language.FOREIGN_PRICE.finditer(text)):
+        add("currency", "EUR", m[0])
+        text = _blank(text, m.start(), m.end())
 
     for m in list(CERTIFICATION.finditer(text)):
         before, after = MINIMUM_BEFORE.search(text[:m.start()]), MINIMUM_AFTER.match(text, m.end())
@@ -292,6 +343,16 @@ def parse(query, vocabulary=Vocabulary()):
     if STOCK.search(text):
         add("in_stock", True, "skladem")
         text = STOCK.sub(lambda m: " " * len(m[0]), text)
+
+    understood, spans = language.intents(text)
+    for start, end in spans:
+        text = _blank(text, start, end)
+    for kind, value, label in understood:
+        if kind == "intent_category":
+            intent_category = value  # The fuller intent label already names the type.
+        else:
+            intent_labels.append(label)
+            add(kind, value, label)
 
     # Negatable targets are collected with positions before negation is resolved.
     targets = []
@@ -384,7 +445,7 @@ def parse(query, vocabulary=Vocabulary()):
             add("unread", "kombinace " + " ".join(e[3].strip() for e in entries), "kombinace")
         add(kind, values, " ".join(e[3] for e in entries))
     if any(t[2] == "water" and i not in negated for i, t in enumerate(targets)):
-        add("water", hybrid_policy.water_kind(query), " ".join(t[4] for t in targets if t[2] == "water"))
+        add("water", hybrid_policy.water_kind(read), " ".join(t[4] for t in targets if t[2] == "water"))
 
     if CHEAP.search(remaining):
         sort = "price_asc"
@@ -413,7 +474,10 @@ def parse(query, vocabulary=Vocabulary()):
         else:
             add("negation" if word in UNRESOLVED_NEGATION else "unread", word, word)
 
-    return QueryPlan(query=query.strip(), categories=tuple(dict.fromkeys(categories)),
+    if intent_category and not categories and not excluded:
+        categories.append(intent_category)
+    return QueryPlan(query=query.strip(), categories=tuple(dict.fromkeys(categories)), text=read,
+                     intents=tuple(dict.fromkeys(intent_labels)), fit=fit,
                      excluded_categories=tuple(dict.fromkeys(excluded)),
                      requirements=tuple(requirements), identifiers=tuple(dict.fromkeys(identifiers)),
                      terms=tuple(dict.fromkeys(terms)), sort=sort, vehicle=vehicle)

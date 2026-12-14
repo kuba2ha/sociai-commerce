@@ -23,7 +23,8 @@ from pathlib import Path
 import discovery as d
 import hybrid_lab
 import requirement_guard
-from . import VERSION, knowledge, labels, needs, queryplan, semantic
+from . import VERSION, knowledge, labels, needs, queryplan, semantic, textnorm
+from . import search as search_module
 
 SCHEMA = "adaptive-1"
 CALIBRATION = Path(__file__).with_name("calibration.json")
@@ -51,7 +52,12 @@ REMOVABLE = frozenset((
     "price_max", "price_min", "size", "in_stock", "color", "brand", "material", "shell_material",
     "gender", "season", "water", "warmth", "insulated", "heated", "breathable", "pinlock",
     "pinlock_ready", "pinlock_included", "sun_visor", "glasses_ready", "bluetooth", "mesh", "mesh_network",
+    "riders_min", "anti_fog",
 ))
+# Product types a rain or cold need can point to; asked when the query names none.
+WEATHER_FAMILIES = ("jacket", "pants", "gloves", "boots", "rainwear")
+RIDER_COUNTS = (2, 3, 4, 6)
+PAGE_LIMIT = 2000
 # Unread words that change the meaning of their neighbours are never dropped.
 BINDING_WORDS = frozenset("""alespon aspon max min maximalne minimalne nejvyse nejmene pod nad od do jen pouze
 misto namisto jine jiny jina jineho vyjma""".split()) | queryplan.UNRESOLVED_NEGATION
@@ -155,7 +161,7 @@ def droppable(plan):
 
 def as_typed(query, words):
     """Words to show the customer, spelled as they wrote them. A bare "si" says nothing."""
-    spelled = {d.norm(w): w for w in re.findall(r"\w+", query)}
+    spelled = {textnorm.norm(w): w for w in re.findall(r"\w+", query)}
     return [spelled.get(w, w) for w in words if w != "si"] or list(words)
 
 
@@ -167,9 +173,10 @@ class Adaptive:
     def __init__(self, index, ranker=None):
         self.index, self.semantic = index, ranker
         self.products = {p["id"]: p for p in index.products}
-        self.brand_names = {d.norm(p["brand"]): p["brand"] for p in index.products if p["brand"]}
+        self.brand_names = {textnorm.norm(p["brand"]): p["brand"] for p in index.products if p["brand"]}
+        self.fitted = {p["category"] for p in index.products if p.get("fitment")}
 
-    def respond(self, query, limit=24, choose="", drop=(), filters=None, rank=True):
+    def respond(self, query, limit=24, choose="", drop=(), filters=None, rank=True, offset=0):
         """(public response, internal diagnostics). rank=False never calls the model.
 
         choose: product type the customer confirmed. drop: requirement keys or
@@ -177,6 +184,8 @@ class Adaptive:
         """
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("limit musí být 1–50.")
+        if type(offset) is not int or not 0 <= offset <= PAGE_LIMIT:
+            raise ValueError("offset musí být 0–2000.")
         if choose and choose not in LABELS:
             raise ValueError("Neznámý typ výrobku.")
         extra, sort = self.requirements_from(filters or {})
@@ -203,6 +212,11 @@ class Adaptive:
             return self.reply("ambiguous_intent", plan, corrections,
                               "Nejsme si jistí, co chcete vyloučit nebo k čemu výrobek má být.",
                               question="Napište prosím, jaký typ výrobku hledáte, bez záporu?"), internal
+        early = self.clarify(query, plan, corrections)
+        if early:
+            if drop:
+                raise ValueError("Tuto podmínku nelze vypustit.")
+            return early, internal
         need = None if plan.identifiers else needs.read(read_query, plan, chosen=bool(choose))
         if need:
             internal["route"] = "need"
@@ -213,9 +227,96 @@ class Adaptive:
             plan = need[1]
         plan, removed = self.without(plan, drop, query)
         state = {"choose": choose, "drop": list(drop), "removed": removed, "extra": extra, "sort": sort,
-                 "model": rank}
+                 "model": rank, "offset": offset}
         public = self.finish(query, plan, limit, corrections, internal, state, need=bool(need) and rank)
         return public, internal
+
+    def clarify(self, query, plan, corrections):
+        """Questions the rules can ask before searching: currency and group size."""
+        kinds = {r.kind for r in plan.requirements}
+        if "currency" in kinds:
+            return self.reply("ambiguous_intent", plan, corrections,
+                              "Ceny v katalogu jsou v korunách. Částku v jiné měně nepřevádíme, kurz by byl odhad.",
+                              question="Jakou nejvyšší cenu v korunách máte na mysli?")
+        if "riders_unknown" in kinds:
+            options = []
+            for count in RIDER_COUNTS:
+                follow = f"{query.rstrip(' .?!')} – {count} {'jezdci' if count < 5 else 'jezdců'}"
+                public, _internal = self.respond(follow, 1, rank=False)
+                if public["total_confirmed"]:
+                    options.append({"label": f"{count} {'jezdci' if count < 5 else 'jezdců'}", "query": follow, "choose": "",
+                                    "drop": [], "confirmation": "", "verified_count": public["total_confirmed"],
+                                    "answer": f"Celkem {count} {'jezdci' if count < 5 else 'jezdců'}"})
+            return self.reply("ambiguous_intent", plan, corrections,
+                              "Interkom vybereme podle toho, kolik jezdců má spojit.",
+                              question="Kolik vás pojede celkem, včetně vás?", suggestions=options)
+        return None
+
+    def weather(self, query, plan, corrections, state):
+        """A rain or cold need without a product type: ask which garment, never guess."""
+        if any(r.kind == "anti_fog" for r in plan.requirements):
+            options = self.options(["helmet"], query)
+            return self.reply("ambiguous_intent", plan, corrections, "Mlžení plexi spolehlivě řeší Pinlock v balení helmy.",
+                              question="Hledáte novou helmu, ve které se plexi nemlží?" if options
+                              else "Jaký typ výrobku hledáte?", suggestions=options, state=state)
+        options = self.options([f for f in WEATHER_FAMILIES], query)
+        names = [o["label"] for o in options]
+        topic = "do deště" if any(r.kind == "water" for r in plan.requirements) else "na zimu"
+        question = ("Co " + topic + " hledáte – " + ", ".join(names[:-1]) + (", nebo " if len(names) > 1 else "")
+                    + names[-1] + "?") if names else "Jaký typ výrobku hledáte?"
+        return self.reply("ambiguous_intent", plan, corrections, "Rádi poradíme. Upřesněte prosím typ výrobku.",
+                          question=question, suggestions=options, state=state)
+
+    def vehicle(self, query, plan, limit, corrections, internal, state):
+        """Compatibility only from exact catalogue rows: make, model, year and position."""
+        def reply(status, message, **more):
+            return self.reply(status, plan, corrections, message, state=state, **more)
+
+        make, model, year, position = plan.fit or ("", "", None, None)
+        fitted = set(plan.categories) & self.fitted
+        part = set(plan.categories) & knowledge.PART_CATEGORIES
+        if not plan.categories and self.fitted:
+            name = " ".join(p for p in (make, model) if p) or "motocykl"
+            return reply("ambiguous_intent", f"Hledáte něco pro {name}.", question="Jaký díl nebo doplněk hledáte?")
+        if not fitted:
+            message = "Kompatibilitu s vozidlem neumíme ověřit, proto " + (
+                "žádný díl nedoporučujeme." if part else "nic nedoporučujeme.")
+            return reply("missing_attribute", message,
+                         question="Máte katalogový kód dílu? Podle něj ho vyhledáme." if part
+                         else "Napíšete, co přesně k motocyklu hledáte?")
+        known = [v for v in self.index.vocabulary.vehicles if not make or v[0] == make]
+        if not model:
+            sample = ", ".join(dict.fromkeys(v[2] for v in known[:3]))
+            return reply("ambiguous_intent", f"Kompatibilitu ověřujeme podle přesného modelu{' ' + make if make else ''}.",
+                         question=f"Jaký model máte?{' Například ' + sample + '.' if sample else ''}")
+        if year is None:
+            return reply("ambiguous_intent", f"Kompatibilitu ověřujeme podle modelu a ročníku.",
+                         question=f"Z jakého roku je vaše {make} {model}?")
+        found = self.index.search(query, limit, plan=plan, facets=state["model"], extra=state["extra"],
+                                  sort=state["sort"], offset=state["offset"])
+        if found["results"]:
+            return self.confirmed(plan, corrections, found, state, found.get("facets"))
+        if position is None and "brake_pads" in plan.categories:
+            options = []
+            for word, label in (("přední", "přední"), ("zadní", "zadní")):
+                follow = f"{query.rstrip(' .?!')} {word}"
+                public, _internal = self.respond(follow, 1, rank=False)
+                if public["total_confirmed"]:
+                    options.append({"label": label, "query": follow, "choose": "", "drop": [], "confirmation": "",
+                                    "verified_count": public["total_confirmed"],
+                                    "answer": label.capitalize() + " destičky"})
+            if options:
+                return reply("ambiguous_intent", "Destičky se liší podle nápravy.",
+                             question="Hledáte přední, nebo zadní destičky?", suggestions=options)
+        wanted = (make, model, year, position)
+        if any(search_module.check_fitment(p.get("fitment") or [], wanted)[0] == search_module.UNKNOWN
+               for p in self.index.products if p["category"] in plan.categories):
+            return reply("missing_attribute",
+                         f"Některé výrobky sedí jen na určitou verzi {make} {model}. Tu z dotazu nepoznáme.",
+                         question="Máte katalogový kód dílu? Podle něj ho vyhledáme.", notices=found["notices"])
+        return reply("no_verified_product",
+                     f"Pro {make} {model} {year} nemáme v katalogu ověřený kompatibilní výrobek. Jiný nedosazujeme.",
+                     question="Chcete hledat jiný typ výrobku?", notices=found["notices"])
 
     def requirements_from(self, filters):
         """UI filters as ordinary requirements; they can only narrow the query."""
@@ -274,9 +375,12 @@ class Adaptive:
             if not public["total_confirmed"]:
                 continue  # Never a button that leads to nothing.
             words = as_typed(query, drop)
+            # Said in plain words before the customer agrees: what we show and what we cannot check.
+            confirmation = ("Ukážeme " + labels.categories(members(family)).lower() + "; " + ("slova" if len(words) > 1 else "slovo") + " „"
+                            + ", ".join(words) + "“ u výrobků ověřit neumíme a výběr podle "
+                            + ("nich" if len(words) > 1 else "něj") + " nezúžíme.") if drop else ""
             out.append({"label": LABELS[family][0], "query": query, "choose": family, "drop": list(drop),
-                        "confirmation": ("Bez ověření: " + ", ".join(words)) if drop else "",
-                        "verified_count": public["total_confirmed"]})
+                        "confirmation": confirmation, "verified_count": public["total_confirmed"]})
         return out
 
     def chips(self, plan, extra=()):
@@ -303,7 +407,8 @@ class Adaptive:
                 "results": list(results), "total_confirmed": total,
                 "choose": state.get("choose", ""), "removed": state.get("removed", []),
                 "relax": state.get("relax"), "chips": self.chips(plan, state.get("extra", ())),
-                "facets": facets, "sort": state.get("sort") or plan.sort,
+                "facets": facets, "sort": state.get("sort") or plan.sort, "offset": state.get("offset", 0),
+                "intents": list(plan.intents),
                 "understood": {
                     "categories": list(plan.categories),
                     "requirements": [{"kind": r.kind, "label": r.label(), "text": r.text} for r in requirements],
@@ -317,14 +422,18 @@ class Adaptive:
         def reply(status, message, **more):
             return self.reply(status, plan, corrections, message, state=state, **more)
 
-        refined = replace(plan, requirements=plan.requirements + tuple(state["extra"]),
-                          sort=state["sort"] or plan.sort)
+        def search(scores=None):
+            # Counting follow-ups (rank=False) need no filter values.
+            return self.index.search(query, limit, plan=plan, scores=scores, facets=state["model"],
+                                     extra=state["extra"],
+                                     sort=state["sort"], offset=state.get("offset", 0))
+
         unread = needs.unread_words(plan)
         if plan.identifiers:
-            found = self.index.search(query, limit, plan=refined)
+            found = search()
             if found["results"]:
-                return self.confirmed(plan, corrections, found, state, self.facets(query, plan))
-            facets = self.facets(query, plan) if state["extra"] else None
+                return self.confirmed(plan, corrections, found, state, found.get("facets"))
+            facets = found.get("facets") if state["extra"] or state.get("offset") else None
             if facets:
                 return self.filtered_out(plan, corrections, state, facets)
             if found["unconfirmed"]:
@@ -332,11 +441,13 @@ class Adaptive:
             return reply("no_verified_product",
                          "Výrobek s tímto kódem a podmínkami jsme nenašli. Jiný za něj nedosazujeme.",
                          question="Můžete kód zkontrolovat?", notices=found["notices"])
-        if plan.vehicle:
-            found = self.index.search(query, limit, plan=refined)
+        if plan.vehicle and not unread:
+            return self.vehicle(query, plan, limit, corrections, internal, state)
+        if plan.vehicle and not (set(plan.categories) & self.fitted):
             return reply("missing_attribute",
                          "Kompatibilitu s vozidlem neumíme ověřit, proto žádný díl nedoporučujeme.",
-                         question="Máte katalogový kód dílu? Podle něj ho vyhledáme.", notices=found["notices"])
+                         question="Máte katalogový kód dílu? Podle něj ho vyhledáme.",
+                         notices=["Kompatibilitu s vozidlem neumíme potvrdit; chybí ověřené vazby na přesnou variantu a rok."])
         if any(c.isdigit() for word in unread for c in word):
             return reply("no_verified_product",
                          "Číslu nebo kódu v dotazu nerozumíme. Jiný výrobek za něj nedosazujeme.",
@@ -355,16 +466,19 @@ class Adaptive:
         if not plan.anchored():
             return reply("ambiguous_intent", "Zatím nevíme, co hledáte.",
                          question="Jaký typ výrobku potřebujete?")
+        if not plan.categories and not plan.terms and not plan.excluded_categories and any(
+                r.kind in ("water", "warmth", "insulated", "heated", "anti_fog") for r in plan.requirements):
+            return self.weather(query, plan, corrections, state)
         # The reading is already strict: similarity only orders verified products,
         # a low value never turns a verified answer into a question.
         scores = self.similar(query, internal) if need and self.semantic else None
-        found = self.index.search(query, limit, plan=refined, scores=scores)
+        found = search(scores)
         if found["results"]:
             if scores is not None:
                 internal["similarity"] = [{"id": item["id"], "rank": rank, "cosine": round(scores[item["id"]], 4)}
                                           for rank, item in enumerate(found["results"], 1)]
-            return self.confirmed(plan, corrections, found, state, self.facets(query, plan))
-        facets = self.facets(query, plan) if state["extra"] else None
+            return self.confirmed(plan, corrections, found, state, found.get("facets"))
+        facets = found.get("facets") if state["extra"] or state.get("offset") else None
         if facets:
             return self.filtered_out(plan, corrections, state, facets)
         if found["unconfirmed"] or found["totals"]["hidden_parts"]:
@@ -377,22 +491,20 @@ class Adaptive:
                      "Nemáme žádný ověřený výrobek, který splní všechny podmínky. Podmínky jsme neuvolnili.",
                      question="Chcete některou podmínku změnit?", notices=found["notices"])
 
-    def facets(self, query, plan):
-        """Filter values of the query without UI filters; None when nothing is confirmed."""
-        found = self.index.search(query, 1, plan=plan, facets=True)
-        return found["facets"] if found["results"] else None
-
     def filtered_out(self, plan, corrections, state, facets):
         return self.reply("no_verified_product", plan, corrections,
                           "Vybraným filtrům neodpovídá žádný ověřený výrobek. Upravte nebo zrušte filtry.",
                           state=state, facets=facets)
 
-    def item(self, found):
+    def item(self, found, plan=None):
         """A result for display: only catalogue values that count as facts."""
         product = self.products[found["id"]]
         return {k: found[k] for k in ("id", "sku", "name", "brand", "category", "url", "variant", "checks")} | {
             "facts": labels.facts(product), "provenance": product["source_type"],
-            "variants": [{k: v[k] for k in ("size", "price_czk", "stock_qty")} for v in product["variants"]]}
+            "why": labels.why(found["checks"], plan, self.brand_names) if plan else [],
+            "images": list(product.get("images") or [])[:4],
+            "variants": [{k: v.get(k) for k in ("size", "price_czk", "stock_qty", "availability")}
+                         for v in product["variants"]]}
 
     def confirmed(self, plan, corrections, found, state, facets):
         total = found["totals"]["confirmed"]
@@ -402,7 +514,7 @@ class Adaptive:
         notices = list(found["notices"])
         if state["removed"]:
             notices.insert(0, "Na váš pokyn nezohledňujeme: " + ", ".join(i["label"] for i in state["removed"]) + ".")
-        return self.reply("confirmed", plan, corrections, message, results=[self.item(i) for i in found["results"]],
+        return self.reply("confirmed", plan, corrections, message, results=[self.item(i, plan) for i in found["results"]],
                           total=total, notices=notices, state=state, facets=facets)
 
     def unverifiable(self, plan, corrections, found, state):
