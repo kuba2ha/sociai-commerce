@@ -4,6 +4,8 @@
   python -m discovery_next.adaptive_eval evaluate --split holdout [--no-semantic]
   python -m discovery_next.adaptive_eval latency
   python -m discovery_next.adaptive_eval judgments            # empty form for a seller
+  python -m discovery_next.adaptive_eval seller-form          # seller writes own queries, blind
+  python -m discovery_next.adaptive_eval seller-score --input FILE
 """
 import argparse
 import csv
@@ -61,11 +63,10 @@ def score(service, truth, cases):
         public, internal = service.respond(query, TOP)
         row = {"group": group, "query": query, "expected": expected, "status": public["status"],
                "route": internal["route"], "question": public["question"], "shown": len(public["results"]),
-               "offered": [o["query"] for o in public["suggestions"]]}
+               "offered": [o["choose"] for o in public["suggestions"]]}
         row["status_ok"] = public["status"] == EXPECTED_STATUS[expected]
         if expected == "suggest":
-            offered = [queryplan.parse(o["query"], service.index.vocabulary).categories
-                       for o in public["suggestions"]]
+            offered = [adaptive.members(o["choose"]) for o in public["suggestions"]]
             row["status_ok"] = row["status_ok"] and any(set(c) & set(spec) for c in offered)
         if expected == "confirmed":
             wrong = sum(not meets(truth, r["id"], r["variant"], spec) for r in public["results"])
@@ -219,19 +220,77 @@ def judgments(service, path):
             public, _internal = service.respond(query, TOP)
             base = {"query_id": f"H{number:02d}", "query": query, "status": public["status"],
                     "message": public["message"], "question": public["question"],
-                    "suggestions": " | ".join(o["query"] for o in public["suggestions"])}
+                    "suggestions": " | ".join(o["label"] for o in public["suggestions"])}
             for rank, item in enumerate(public["results"] or [None], 1):
                 writer.writerow(base | ({} if item is None else
                                         {"rank": rank, "product_id": item["id"], "product_name": item["name"]}))
 
 
+# Independent judgments: the seller writes the query and the expected behaviour
+# without seeing any answer of ours, so our labels cannot steer them.
+SELLER_FIELDS = ("query_id", "query", "expected", "relevant_product_ids", "forbidden_product_ids", "comment")
+# confirm = show products; ask = ask back; refuse = show nothing.
+SELLER_EXPECTED = {"confirm": {"confirmed"},
+                   "ask": {"ambiguous_intent", "missing_attribute"},
+                   "refuse": {"out_of_domain", "no_verified_product", "missing_attribute", "model_unavailable"}}
+
+
+def seller_form(path, rows=40):
+    """An empty form; an existing file is never overwritten."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "x", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, SELLER_FIELDS, delimiter=";")
+        writer.writeheader()
+        writer.writerows({"query_id": f"S{number:02d}"} for number in range(1, rows + 1))
+
+
+def seller_score(service, path):
+    """Compare first answers with a filled form. Raises ValueError for a malformed row."""
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        entries = [row for row in csv.DictReader(handle, delimiter=";") if (row.get("query") or "").strip()]
+    if not entries:
+        raise ValueError("Formulář neobsahuje žádný dotaz.")
+    rows = []
+    for entry in entries:
+        expected = (entry.get("expected") or "").strip()
+        if expected not in SELLER_EXPECTED:
+            raise ValueError(f"{entry.get('query_id')}: expected musí být confirm, ask nebo refuse")
+        relevant_ids, forbidden = ({part for part in (entry.get(key) or "").replace(",", " ").split()}
+                                   for key in ("relevant_product_ids", "forbidden_product_ids"))
+        public, _internal = service.respond(entry["query"], TOP)
+        shown = [item["id"] for item in public["results"]]
+        rows.append({"query_id": entry.get("query_id"), "query": entry["query"], "expected": expected,
+                     "status": public["status"], "behaviour_ok": public["status"] in SELLER_EXPECTED[expected],
+                     "false_confirmation": expected != "confirm" and public["status"] == "confirmed",
+                     "forbidden_shown": sorted(forbidden & set(shown)),
+                     "relevant_hits": len(relevant_ids & set(shown)) if relevant_ids else None,
+                     "relevant_listed": len(relevant_ids)})
+    return {"labels": "seller form", "queries": len(rows),
+            "behaviour_correct": sum(r["behaviour_ok"] for r in rows),
+            "false_confirmations": sum(r["false_confirmation"] for r in rows),
+            "forbidden_shown": sum(len(r["forbidden_shown"]) for r in rows), "rows": rows}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Adaptive service: calibrate, evaluate, time")
-    parser.add_argument("action", choices=("calibrate", "evaluate", "latency", "judgments"))
+    parser.add_argument("action", choices=("calibrate", "evaluate", "latency", "judgments",
+                                           "seller-form", "seller-score"))
+    parser.add_argument("--input", type=Path, help="filled seller form for seller-score")
     parser.add_argument("--db", type=Path, default=knowledge.default_db("synthetic"))
     parser.add_argument("--split", choices=sorted(SPLITS), default="holdout")
     parser.add_argument("--no-semantic", action="store_true")
     args = parser.parse_args(argv)
+    if args.action == "seller-form":
+        try:
+            seller_form(OUT / "seller-form.csv")
+        except FileExistsError:
+            print(f"Formulář už existuje, nepřepisuji ho: {OUT / 'seller-form.csv'}")
+            return 2
+        print(OUT / "seller-form.csv")
+        return 0
+    if args.action == "seller-score" and not (args.input and args.input.is_file()):
+        print("Chybí vyplněný formulář: --input SOUBOR.csv")
+        return 2
     if not args.db.is_file():
         print(f"Databaze nenalezena: {args.db}")
         return 2
@@ -252,6 +311,16 @@ def main(argv=None):
                 judgments(service, OUT / "judgments-holdout.csv")
                 print(OUT / "judgments-holdout.csv")
                 return 0
+            if args.action == "seller-score":
+                try:
+                    report = seller_score(service, args.input)
+                except ValueError as error:
+                    print(error)
+                    return 2
+                (OUT / "seller-score.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 1 if report["false_confirmations"] or report["forbidden_shown"] else 0
             rows = score(service, benchmark.Truth(args.db), SPLITS[args.split])
             name = f"{args.split}-{'rules' if args.no_semantic else 'semantic'}.json"
             report = {"version": VERSION, "split": args.split, "semantic": not args.no_semantic,
