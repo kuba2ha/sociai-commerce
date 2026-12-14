@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-14. Current development preview: 0.4.7 integrated opt-in AI query guidance; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-14. Current development preview: 0.4.8 acceptance corrections; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -34,3 +34,5 @@ Immediate next step: git status, git --version, gh --version, python --version, 
 0.4.5: stop increasing vocabulary metrics as primary goal. Compare unconstrained semantic candidate recall with existing lexical results, then bounded model ranking, enforce hard constraints before recommendation and require actual catalog evidence. No customer-facing deployment of the experimental diagnostic. Obtain representative authorized catalogue and independent seller judgments before pilot.
 
 0.4.7: integrate compact AI category proposals as explicit new-search choices in the Discovery widget. Preserve exact and evidence-based paths. Require real local browser acceptance, live-model tests, attribute validation and real catalogue before automatic semantic product recommendation. Notebook CPU development continues; desktop GPU benchmark deferred.
+
+0.4.8: owner acceptance failed; correct data-gap messaging and narrowly recover evidence-backed original needs, clarify unavailable wireless/noise data. Do not claim general relevance from these regression cases. Next require local browser retest and representative authorized product export, with real product attributes and independent query set.
