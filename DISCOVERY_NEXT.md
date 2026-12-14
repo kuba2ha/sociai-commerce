@@ -1,9 +1,75 @@
-# SOCIAI Discovery Next 0.5.3 – lokální experiment
+# SOCIAI Discovery Next 0.5.4 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
-Zadání: `research/IMPLEMENTATION_0.5.1.md`, `0.5.2.md`, `0.5.3.md`.
+Zadání: `research/IMPLEMENTATION_0.5.1.md`, `0.5.2.md`, `0.5.3.md`, `0.5.4.md`.
+
+## Vyhledávací widget v prohlížeči (0.5.4)
+
+```powershell
+cd C:\cesta\k\SOCIAI-Search
+python -m discovery_next.generate
+python -m discovery_next.knowledge --source fixture --input data/discovery-next/fixture
+$env:SOCIAI_NEXT = "1"
+python -m discovery_next.server --demo              # jen pravidla, bez modelu
+python -m discovery_next.server --demo --semantic   # s lokálním BGE-M3 (musí běžet Ollama)
+```
+
+Otevřete **http://127.0.0.1:8791/next/demo**. Ukončení Ctrl+C. Bez `--demo` cesty `/next/demo` ani
+`/next/suggest` neexistují; starý náhled a výchozí `/next/search` se nemění. Data jsou smyšlená,
+obrázky jsou kreslené ilustrace kategorie, nikoli fotografie výrobků.
+
+**Vzhled:** `discovery_next/web/brand.json` (`name`, `tagline`, `accent` `#rrggbb`, `theme`
+`auto|light|dark`), jiný soubor přes `--brand SOUBOR`. Barva textu na akcentu se dopočítá kvůli
+kontrastu. Widget lze vložit i samostatně: `SociaiWidget.mount(prvek, {accent, theme, stylesheet})`,
+styly jsou uzavřené v shadow DOM. Stejný původ (origin) je nutný; veřejné nasazení neexistuje.
+
+**Parametry API** (`mode=adaptive`): `choose` = typ potvrzený zákazníkem, `drop` = podmínka nebo
+nepřečtené slovo, kterého se zákazník výslovně vzdal (lze opakovat), filtry `price_max`, `size`,
+`color`, `brand`, `stock=1` a `sort`. Filtry podmínky jen přidávají. Certifikaci, vozidlo, kód, zápor
+a vztah výrobků vypustit nelze. `/next/suggest?q=` je čistě lexikální našeptávač bez modelu:
+dokončí jen rozepsané slovo a zbytek textu nemění.
+
+**Test v prohlížeči** (volitelný, potřebuje Playwright; spustí si vlastní server):
+
+```powershell
+python -m discovery_next.browser_check --channel msedge
+python -m discovery_next.browser_check --channel msedge --semantic
+```
+
+Snímky a `report.json` jsou v `data/discovery-next/screenshots/` (Git je ignoruje).
+
+**Nezávislé hodnocení prodejcem** – prodejce napíše vlastní dotazy dřív, než uvidí naše odpovědi:
+
+```powershell
+python -m discovery_next.adaptive_eval seller-form     # prázdný formulář, existující nepřepíše
+python -m discovery_next.adaptive_eval seller-score --input data/discovery-next/adaptive/seller-form.csv
+```
+
+Sloupce (středník, UTF-8): `query_id`, `query`, `expected` (`confirm` = ukázat výrobky, `ask` =
+zeptat se, `refuse` = nic neukázat), `relevant_product_ids`, `forbidden_product_ids`, `comment`.
+
+### Naměřeno 0.5.4
+
+2026-12-14, Windows 11, Python 3.12.10, Intel i5-13420H bez GPU, 600 syntetických produktů,
+Microsoft Edge 159 přes Playwright 1.66 (balený Chromium pro tuto verzi nainstalovaný není).
+
+- Kontroly v prohlížeči: 242/242 bez modelu, 245/245 s BGE-M3; okna 1440×900, 390×844, 320×700,
+  světlý i tmavý vzhled. Ověřeno: klávesnice, návrat fokusu, zastaralá odpověď, dvojí Enter,
+  chyba serveru, kontrast textu, názvy prvků, cíle ≥24 px, bez vodorovného přetečení, omezený pohyb.
+  Čtečka obrazovky, Firefox, Safari a skutečný telefon **neověřeny**.
+- Od Enteru po vykreslení (p50 / p95): 28–36 / 37–47 ms v posledním běhu; při zatíženém stroji
+  naměřeno až 50 / 102 ms. Dotazy jsou převážně pravidlové.
+- První zobrazení stránky 99–211 ms (studený start prohlížeče až 794 ms); stránka, skripty a styly
+  dohromady asi 52 kB bez komprese.
+- API přes HTTP (44 dotazů; prázdná cache / opakování, p50 / p95 ms): adaptivní bez modelu 35 / 57 a
+  42 / 57, s BGE-M3 83 / 419 a 76 / 106. Sémantická trasa poprvé 393 / 435 ms, embedding 287 / 359 ms
+  (pomalejší než v 0.5.3 na stejném stroji; příčinu jsem neměřil).
+- Holdout 0.5.3 (nezávislý **není**, práh se neladil): s modelem 34/44, bez modelu 27/44, potvrzení
+  16/16, falešná potvrzení 0/28, porušené podmínky 0, mimo sortiment odmítnuto 5/8 (beze změny
+  slabé). Správně navržený typ 2/6 (dříve 3/6): typ, po jehož potvrzení by se nic neukázalo
+  (díl bez ověřené kompatibility), se už nenabízí.
 
 **Po aktualizaci na 0.5.2 je nutné data znovu importovat** (schéma databáze 2). Výchozí soubory
 mají verzi v názvu (`synthetic-v2.sqlite3`), takže staré databáze zůstávají beze změny. Starou
@@ -60,8 +126,8 @@ Trasy, od nejlevnější:
 3. **Překlep** – jen jednoznačná oprava na typ výrobku, část těla nebo potíž; oprava se zákazníkovi
    ukáže. Na podmínku („skladné“ → „skladem“) se neopravuje.
 4. **Potřeba** – část těla a potíž („mrznou mi prsty“ → rukavice se zateplením nebo vyhříváním).
-   Jen když slovník vysvětlí všechna nepřečtená slova. BGE-M3 řadí ověřené položky; při
-   podobnosti pod prahem se z odpovědi stane otázka.
+   Jen když slovník vysvětlí všechna nepřečtená slova. BGE-M3 ověřené položky jen řadí; od 0.5.4
+   nízká podobnost správně přečtenou a ověřenou potřebu nezamítá.
 5. **Sémantika** – žádné slovo nerozpoznáno: model smí jen navrhnout typ jako otázku („Hledáte
    interkom?“) nebo dotaz odmítnout. Potvrzené výsledky přijdou až po potvrzení zákazníkem.
 
@@ -291,7 +357,9 @@ takže nula porušení tam nic nedokazuje.
 ## Omezení
 
 - Výchozí režim: žádné sémantické hledání ani oprava překlepů. Adaptivní režim je umí jen
-  v popsaných mezích a není napojený na UI.
+  v popsaných mezích; UI je jen lokální ukázka.
+- Našeptávač zná ručně psaný seznam výrazů a počítá výsledky jen do 5 000 produktů.
+- Widget ukazuje nejvýš 50 výrobků (limit API), stránkování chybí.
 - Sémantika sama nic nepotvrzuje, takže dotazy vlastními slovy většinou skončí otázkou.
 - Slovník slotů je ručně psaný a neúplný: viskozita oleje, rozměr pneumatik, hmotnost, rozsah
   „2000–3000“ nebo „za 3000“ zatím nic nepotvrdí.
@@ -300,4 +368,5 @@ takže nula porušení tam nic nedokazuje.
 - Index je v paměti a po importu se musí znovu načíst. Ověřuje se každý kandidát, takže široké
   dotazy rostou lineárně s katalogem.
 - Otevřené: reprezentativní skutečný katalog, nezávislé hodnocení relevance, spolehlivý práh pro
-  odmítnutí u sémantiky, plné indexování 70k, měření pod souběhem, UI a test v prohlížeči, PostgreSQL.
+  odmítnutí u sémantiky, plné indexování 70k, měření pod souběhem, fotografie a odkazy ze skutečného
+  katalogu, přijetí UI vlastníkem na skutečných zařízeních, PostgreSQL.

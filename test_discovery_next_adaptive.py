@@ -163,14 +163,13 @@ class NeedTests(unittest.TestCase):
             self.assertEqual((public["status"], public["results"]), ("ambiguous_intent", []), query)
             self.assertTrue(public["question"].endswith("?"), query)
 
-    def test_unrelated_similarity_downgrades_to_a_question(self):
+    def test_low_similarity_does_not_veto_a_verified_need(self):
         products = [product("G1", "gloves", insulated=True)]
         adapted = service(Embedder(), products=products)
         adapted.semantic.vectors = {"G1": unit_for("jacket")}
-        public, _internal = adapted.respond("mrznou mi prsty")
-        self.assertEqual((public["status"], public["results"]), ("ambiguous_intent", []))
-        self.assertEqual([o["query"] for o in public["suggestions"]], ["rukavice teplé"])
-        self.assertEqual(public["suggestions"][0]["verified_count"], 1)
+        public, internal = adapted.respond("mrznou mi prsty")
+        self.assertEqual((public["status"], ids(public)), ("confirmed", ["G1"]))
+        self.assertLess(internal["similarity"][0]["cosine"], adapted.semantic.calibration["reject_below"])
 
 
 class TypoTests(unittest.TestCase):
@@ -195,10 +194,14 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual((public["status"], public["results"], internal["route"]),
                          ("ambiguous_intent", [], "semantic"))
         self.assertEqual(public["question"], "Hledáte interkom?")
-        self.assertEqual(public["suggestions"][0]["query"], "interkom do 3000")
-        # Accepting the question runs the ordinary verified rules.
-        accepted, _internal = service().respond(public["suggestions"][0]["query"])
+        option = public["suggestions"][0]
+        self.assertEqual((option["query"], option["choose"]), ("povídat si se spolujezdcem do 3000", "intercom"))
+        # The words the type cannot prove are named before the customer accepts.
+        self.assertEqual(option["drop"], ["povidat", "si", "spolujezdcem"])
+        self.assertIn("povídat, spolujezdcem", option["confirmation"])
+        accepted, _internal = service().respond(option["query"], choose=option["choose"], drop=option["drop"])
         self.assertEqual(ids(accepted), ["I1"])
+        self.assertIn("price_max:3000", [c["key"] for c in accepted["chips"]])
 
     def test_two_close_types_are_both_offered(self):
         public, _internal = service().respond("mezi dvěma")

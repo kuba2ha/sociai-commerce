@@ -55,8 +55,10 @@ def repair(query, vocabulary, plan):
     return corrected, changes
 
 
-def read(query, plan):
-    """None, ("ask", question) or ("plan", plan with the need turned into requirements)."""
+def read(query, plan, chosen=False):
+    """None, ("ask", question, types to offer) or ("plan", plan with the need turned into requirements).
+
+    chosen: the customer confirmed the product type in plan.categories."""
     text = d.norm(query)
     unread = unread_words(plan)
     if not unread:
@@ -69,7 +71,7 @@ def read(query, plan):
         return None
     if WORN.search(text) or (cold and any(p.search(text) for p in need_parser.OWNED)):
         return "ask", ("Vypadá to, že podobnou věc už máte. Hledáte teplejší náhradu, "
-                       "nebo vrstvu, která se nosí pod ni?")
+                       "nebo vrstvu, která se nosí pod ni?"), ()
     for pattern in COLD + (WET, HEAT):
         for m in pattern.finditer(rest):
             # "nemrznou mi ruce" states a fact; only "aby mi nemrzly" states a goal.
@@ -81,14 +83,16 @@ def read(query, plan):
     if any(word in left and word not in CONTEXT for word in unread):
         return None
     if len(parts) > 1:
-        return "ask", "Hledáte vybavení pro víc částí těla. Kterou chcete vyřešit nejdřív?"
+        return "ask", "Hledáte vybavení pro víc částí těla. Kterou chcete vyřešit nejdřív?", ()
     if "legs" in parts:
-        return "ask", "Myslíte kalhoty, nebo boty?"
+        if not (chosen and plan.categories in (("pants",), ("boots",))):
+            return "ask", "Myslíte kalhoty, nebo boty?", ("pants", "boots")
+        parts = set()  # The customer answered which garment covers the legs.
     wanted = tuple(BODY_CATEGORY[p] for p in parts)
     if not parts and not plan.categories:
-        return "ask", "Kde to potřebujete vyřešit – na rukou, na nohou, nebo na těle?"
+        return "ask", "Kde to potřebujete vyřešit – na rukou, na nohou, nebo na těle?", ("gloves", "boots", "jacket")
     if wanted and plan.categories and not set(wanted) <= set(plan.categories):
-        return "ask", "Nejsme si jistí, co hledáte. Jaký typ výrobku to má být?"
+        return "ask", "Nejsme si jistí, co hledáte. Jaký typ výrobku to má být?", ()
     requirements = [r for r in plan.requirements if r.kind != "unread"]
     kinds = {r.kind for r in requirements}
     if cold and not kinds & {"insulated", "heated"}:

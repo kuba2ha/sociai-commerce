@@ -1,5 +1,12 @@
 # Changelog
 
+## Discovery Next 0.5.4 — professional search widget, local sandbox (branch dev/discovery-next-0.5.4, awaiting CTO review)
+- Constraint safety: suggestions are no longer rebuilt query text. A follow-up sends the original query plus `choose` (confirmed type) and, only with explicit consent, `drop` (named unread words or a removable condition). Negations, exclusions, price and size forms, identifiers, vehicle and certification stay enforced; options with no verified result are not offered.
+- Low cosine similarity no longer turns a correctly parsed, verified need into a question. Two existing tests that asserted the previous behaviour were updated (cosine veto, rebuilt query text).
+- New opt-in `--demo`: `/next/demo` widget (autocomplete, product cards, detail, filters, condition chips, clarification, light/dark, brand config) and lexical `/next/suggest`. Existing routes and the legacy app unchanged. Labelled category drawings, no invented photos, links, stock or certification.
+- Seller-written judgment form and scorer (`seller-form`, `seller-score`). Optional Playwright check `discovery_next.browser_check`. CI also syntax-checks the new JavaScript.
+- Local Windows: 418/418 tests (393 previous, 25 new); browser checks 242/242 without model and 245/245 with BGE-M3 in Edge; GitHub Actions for this work not run.
+
 ## Discovery Next 0.5.3 — adaptive routing (branch dev/discovery-next-0.5.3, awaiting CTO review)
 - New opt-in `mode=adaptive` on the Next endpoint (`--adaptive` rules only, `--semantic` with local BGE-M3). Default mode, legacy app, database schema and 0.5.2 lab unchanged.
 - Routes: exact identifier, rules, disclosed single-meaning typo repair, compositional body-part/problem needs, semantic fallback. Embeddings only order verified products, propose a product type as a question or reject; they never remove an unread word. Separate abstention states and short Czech questions; no raw candidates in customer responses.

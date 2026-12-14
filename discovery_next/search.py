@@ -249,6 +249,33 @@ def verify(product, plan):
     return overall, checks, variant
 
 
+SIZE_ORDER = ("XS", "S", "M", "L", "XL", "2XL", "3XL")
+
+
+def _size_order(size):
+    if size in SIZE_ORDER:
+        return 0, SIZE_ORDER.index(size), ""
+    return 1, int(size) if size.isdigit() else 0, size
+
+
+def _facets(confirmed):
+    """Filter values that exist among the confirmed matches; unknown values are not offered."""
+    colors, brands, sizes, prices, stocked = set(), {}, set(), [], False
+    for product, _variant, _checks in confirmed:
+        colors.add(_color(_fact(product, "color") or ""))
+        if product["brand"]:
+            brands[d.norm(product["brand"])] = product["brand"]
+        for v in product["variants"]:
+            if v["size"]:
+                sizes.add(v["size"].upper())
+            if v["price_czk"] is not None:
+                prices.append(v["price_czk"])
+            stocked |= (v["stock_qty"] or 0) > 0
+    return {"colors": sorted(colors - {None}), "brands": [{"value": k, "label": brands[k]} for k in sorted(brands)],
+            "sizes": sorted(sizes, key=_size_order), "price_min": min(prices, default=None),
+            "price_max": max(prices, default=None), "in_stock": stocked}
+
+
 class Index:
     """In-memory snapshot of one dataset. Rebuild after a new import."""
 
@@ -300,7 +327,7 @@ class Index:
             return range(len(self.products))
         return sorted(set.intersection(*(set(s) for s in sets)))
 
-    def search(self, query, limit=24, plan=None, scores=None):
+    def search(self, query, limit=24, plan=None, scores=None, facets=False):
         """plan and scores let the adaptive service pass its own reading and ordering;
         every product is still verified here."""
         if type(limit) is not int or not 1 <= limit <= 50:
@@ -372,7 +399,8 @@ class Index:
             message = "Žádná ověřená shoda. Níže jsou položky, u kterých některý požadavek nelze ověřit."
         else:
             message = "Žádná ověřená shoda. Podmínky jsme neuvolnili."
-        return {"schema_version": queryplan.SCHEMA_VERSION, "dataset": self.dataset,
+        extra = {"facets": _facets(confirmed)} if facets else {}
+        return extra | {"schema_version": queryplan.SCHEMA_VERSION, "dataset": self.dataset,
                 "plan": plan.to_dict(), "message": message, "notices": notices,
                 "results": [item(e) for e in confirmed[:limit]],
                 "unconfirmed": [item(e) for e in unconfirmed[:limit]],

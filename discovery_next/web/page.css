@@ -1,0 +1,28 @@
+/* Demo storefront shell only; the widget brings its own scoped styles. */
+:root { --accent: #a8440f; --bg: #f6f5f3; --surface: #fff; --text: #17181a; --muted: #5d6066; --line: #e3e1dd; color-scheme: light; }
+:root[data-theme="dark"] { --bg: #111214; --surface: #17191c; --text: #f1f0ee; --muted: #a9acb2; --line: #2e3136; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 20; background: var(--surface); color: var(--text); padding: 8px 12px; border: 2px solid var(--text); }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-row { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
+.mark { width: 8px; height: 28px; border-radius: 2px; background: var(--accent); transform: skewX(-12deg); flex: none; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.brand-name { font-weight: 700; letter-spacing: -0.01em; font-size: 1.05rem; }
+.brand-tagline { color: var(--muted); font-size: .8rem; }
+.demo-label { border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.theme { font: inherit; font-size: .85rem; background: none; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.theme[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.theme:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.page-title { font-size: clamp(1.35rem, 3vw, 1.9rem); letter-spacing: -0.02em; margin: 28px 0 16px; }
+#search:focus { outline: none; }
+.foot { color: var(--muted); font-size: .8rem; padding-top: 32px; padding-bottom: 32px; }
+@media (max-width: 560px) {
+  .wrap { padding: 0 16px; }
+  .demo-long, .brand-tagline { display: none; }
+  .theme { padding: 6px 8px; font-size: .75rem; }
+  .page-title { margin-top: 18px; }
+}

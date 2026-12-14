@@ -1,0 +1,438 @@
+"""Drive the real demo page in a local browser and save screenshots. Optional tool.
+
+Needs Playwright (not a project dependency) and the synthetic database. Starts
+its own loopback server; nothing leaves the computer.
+
+  python -m discovery_next.browser_check               # rules only
+  python -m discovery_next.browser_check --semantic    # with local BGE-M3
+  python -m discovery_next.browser_check --channel msedge
+"""
+import argparse
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import DATA, adaptive, demo, knowledge, server
+from .search import Index
+
+SHOTS = DATA / "screenshots"
+VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844), "narrow": (320, 700)}
+QUERIES = ("rukavice", "nepromokavá bunda do 4000", "mrznou mi prsty", "černé rukavice velikost L",
+           "helma skladem", "výklopná helma s Pinlockem", "bunda", "SYN-000005")
+
+# Visible text with too little contrast, controls without a name, horizontal overflow.
+AUDIT = """() => {
+  const root = document.querySelector('#search').shadowRoot;
+  const nodes = [...document.body.querySelectorAll('*'), ...root.querySelectorAll('*')];
+  const rgb = value => (value.match(/[\\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map(c => c / 255)
+    .map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const parent = node => node.parentElement || (node.getRootNode().host ?? null);
+  const background = node => {
+    for (; node; node = parent(node)) {
+      const c = rgb(getComputedStyle(node).backgroundColor);
+      if (c.length === 3 || c[3] > 0.5) return c;
+    }
+    return [255, 255, 255];
+  };
+  const visible = node => node.checkVisibility() && node.getBoundingClientRect().width > 1;
+  const low = [], unnamed = [], small = [];
+  for (const node of nodes) {
+    if (!visible(node) || node.closest('.sr, .skip, option, svg')) continue;
+    const text = [...node.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+    const style = getComputedStyle(node);
+    if (text) {
+      const a = lum(rgb(style.color)), b = lum(background(node));
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const large = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontSize) >= 18.6 && style.fontWeight >= 700);
+      if (ratio < (large ? 3 : 4.5)) low.push(text.slice(0, 30) + ' ' + ratio.toFixed(2));
+    }
+    if (node.matches('button, input, select, a[href]')) {
+      const name = node.getAttribute('aria-label') || node.textContent.trim() || (node.labels && node.labels.length);
+      if (!name) unnamed.push(node.outerHTML.slice(0, 60));
+      // A product name's click area is stretched over its whole card.
+      const target = node.matches('input[type=checkbox]') ? node.closest('label')
+        : node.matches('.name') ? node.closest('.card') : node;
+      const box = target.getBoundingClientRect();
+      if (box.height < 24 || box.width < 24) small.push(node.outerHTML.slice(0, 60));
+    }
+  }
+  const width = document.documentElement.clientWidth;
+  const wide = nodes.filter(n => visible(n) && !n.closest('.sr, .skip, .table-wrap')
+    && n.getBoundingClientRect().right > width + 1).map(n => n.tagName + '.' + n.className).slice(0, 5);
+  return {contrast: low.slice(0, 8), unnamed, small: small.slice(0, 8), wide,
+          scroll: document.documentElement.scrollWidth - width};
+}"""
+
+
+class Check:
+    def __init__(self, page, shots, prefix):
+        self.page, self.shots, self.prefix = page, shots, prefix
+        self.passed, self.failed, self.taken = [], [], []
+
+    def that(self, name, condition, detail=""):
+        (self.passed if condition else self.failed).append(name if condition else f"{name} {detail}".strip())
+        if not condition:
+            print("  FAIL", self.prefix, name, detail, flush=True)
+
+    def audit(self, name):
+        report = self.page.evaluate(AUDIT)
+        self.that(name + ": bez vodorovného přetečení", report["scroll"] <= 0 and not report["wide"],
+                  json.dumps(report["wide"]))
+        self.that(name + ": kontrast textu AA", not report["contrast"], json.dumps(report["contrast"], ensure_ascii=False))
+        self.that(name + ": ovládací prvky mají název", not report["unnamed"], json.dumps(report["unnamed"]))
+        self.that(name + ": cíle alespoň 24 px", not report["small"], json.dumps(report["small"]))
+
+    def shot(self, name, full=False):
+        path = self.shots / f"{self.prefix}-{name}.png"
+        self.page.screenshot(path=str(path), full_page=full)
+        self.taken.append(str(path))
+
+    def focus_on(self, key):
+        """The dialog's close event is asynchronous; wait for focus to land."""
+        try:
+            self.page.wait_for_function(
+                "key => document.querySelector('#search').shadowRoot.activeElement?.dataset.key === key", arg=key,
+                timeout=2000)
+            return True
+        except Exception:
+            return False
+
+    def search(self, query):
+        box = self.page.get_by_role("combobox", name="Hledat ve výbavě")
+        box.fill(query)
+        started = time.perf_counter()
+        with self.page.expect_response(lambda r: "/next/search" in r.url):
+            box.press("Enter")
+        self.page.locator(".view:not([aria-busy])").wait_for()
+        return (time.perf_counter() - started) * 1000
+
+    def names(self):
+        return self.page.locator(".grid .name").all_inner_texts()
+
+    def focused(self):
+        return self.page.evaluate("() => { const e = document.querySelector('#search').shadowRoot.activeElement;"
+                                  " return e ? (e.dataset.key || e.getAttribute('role') || e.tagName) : ''; }")
+
+
+def scenarios(c, semantic_on, searches):
+    page = c.page
+    c.that("start: kategorie", page.locator(".tile").count() == 8)
+    c.shot("01-domu")
+    c.audit("domů")
+
+    # Autocomplete: keyboard, typed conditions stay, no search or model call per keystroke.
+    box = page.get_by_role("combobox", name="Hledat ve výbavě")
+    before = len(searches)
+    box.press_sequentially("černé ruka", delay=20)
+    page.get_by_role("option").first.wait_for()
+    options = page.get_by_role("option").all_inner_texts()
+    c.that("našeptávač zachová napsanou podmínku", all(o.startswith("černé ") for o in options), str(options))
+    c.that("našeptávač nevolá vyhledávání", len(searches) == before)
+    box.press("ArrowDown")
+    c.that("aria-activedescendant", bool(box.get_attribute("aria-activedescendant")))
+    c.shot("02-naseptavac")
+    c.audit("našeptávač")
+    box.press("Escape")
+    c.that("Escape zavře návrhy", box.get_attribute("aria-expanded") == "false" and box.input_value() == "černé ruka")
+    box.press("Escape")
+    c.that("druhé Escape smaže dotaz", box.input_value() == "")
+
+    # Product suggestion opens the exact item.
+    box.fill("SYN-000005")
+    page.get_by_role("option").first.wait_for()
+    box.press("ArrowDown")
+    box.press("Enter")
+    page.locator("dialog.detail[open]").wait_for()
+    c.that("přesný kód otevře detail", "SYN-000005" in page.locator("dialog.detail").inner_text())
+    c.shot("03-detail")
+    c.audit("detail")
+    page.keyboard.press("Escape")
+    c.that("Escape zavře detail a vrátí fokus", c.focus_on("product-SYN-000005"), c.focused())
+
+    # Results, filters, chips.
+    c.search("nepromokavá bunda do 4000")
+    total = page.locator(".count").inner_text()
+    c.that("počet ověřených", "ověřen" in total and len(c.names()) > 0, total)
+    c.that("demo údaje jsou označené", "Smyšlená testovací data" in page.locator(".notices").inner_text())
+    c.shot("04-vysledky")
+    c.shot("04-vysledky-cela", full=True)
+    c.audit("výsledky")
+    mobile = page.viewport_size["width"] <= 800
+    if mobile:
+        page.locator(".open-filters").click()
+        page.locator("dialog.sheet[open]").wait_for()
+        c.shot("05-filtry")
+        c.audit("filtry")
+    scope = page.locator("dialog.sheet") if mobile else page.locator("aside")
+    color = scope.locator(".choice.color").first
+    with page.expect_response(lambda r: "color=" in r.url):
+        color.click()
+    page.locator(".view:not([aria-busy])").wait_for()
+    c.that("filtr přidá podmínku a zachová původní",
+           all(t in page.locator(".chips").inner_text() for t in ("do 4 000 Kč", "nepromokavé", "barva")),
+           page.locator(".chips").inner_text())
+    c.that("fokus zůstane na filtru", c.focused().startswith("color-"), c.focused())
+    if mobile:
+        page.keyboard.press("Escape")
+        c.that("Escape zavře filtry a vrátí fokus", c.focus_on("open-filters"), c.focused())
+    with page.expect_response(lambda r: "/next/search" in r.url):
+        page.get_by_role("button", name="Zrušit podmínku do 4 000 Kč").click()
+    page.locator(".chip.removed").wait_for()
+    c.that("zrušená podmínka je vidět", "do 4 000 Kč" in page.locator(".chip.removed").inner_text())
+    c.shot("06-zrusena-podminka")
+    with page.expect_response(lambda r: "/next/search" in r.url):
+        page.get_by_role("button", name="Vrátit podmínku do 4 000 Kč").click()
+    page.locator(".chip.removed").wait_for(state="detached")
+    c.that("podmínku lze vrátit", page.get_by_role("button", name="Zrušit podmínku do 4 000 Kč").count() == 1)
+
+    # A filter that excludes everything must stay removable (query without its own price).
+    c.search("bunda")
+    if mobile:
+        page.locator(".open-filters").click()
+    scope.locator("input[data-key=price]").fill("1")
+    with page.expect_response(lambda r: "price_max=1&" in r.url + "&"):
+        scope.get_by_role("button", name="Použít").click()
+    page.locator(".question").wait_for()
+    if mobile:
+        page.keyboard.press("Escape")
+    c.that("prázdný filtr nic neukáže a jde zrušit", page.locator(".card").count() == 0
+           and page.get_by_role("button", name="Zrušit podmínku do 1 Kč").count() == 1
+           and (not mobile or page.locator(".open-filters").is_visible()))
+    c.shot("05b-filtr-bez-shody")
+    c.audit("filtr bez shody")
+    with page.expect_response(lambda r: "/next/search" in r.url):
+        page.get_by_role("button", name="Zrušit podmínku do 1 Kč").click()
+    page.locator(".grid").wait_for()
+    # Natural language need, then a clarification and its real follow-up.
+    c.search("mrznou mi prsty")
+    c.that("potřeba: jen rukavice", c.names() and all("rukavice" in n.lower() for n in c.names()), str(c.names()[:3]))
+    c.shot("07-potreba")
+    c.search("mrznou mi nohy do 3000")
+    c.that("upřesnění nemá výrobky", page.locator(".card").count() == 0
+           and "kalhoty, nebo boty" in page.locator(".question").inner_text())
+    c.shot("08-upresneni")
+    c.audit("upřesnění")
+    with page.expect_response(lambda r: "choose=boots" in r.url and "nohy" in r.url) as reply:
+        page.get_by_role("button", name="Ano, hledám boty").click()
+    body = reply.value.json()
+    c.that("odpověď na otázku drží podmínky",
+           body["status"] == "confirmed" and all(r["category"] == "boots" and r["variant"]["price_czk"] <= 3000
+                                                 for r in body["results"]), body["status"])
+    page.locator(".grid").wait_for()
+
+    # Unverifiable property: nothing shown until the customer agrees to drop it.
+    c.search("tichá helma do 5000")
+    c.that("neověřitelná vlastnost nic neukáže", page.locator(".card").count() == 0)
+    c.shot("09-nelze-overit")
+    c.audit("nelze ověřit")
+    with page.expect_response(lambda r: "drop=ticha" in r.url):
+        page.get_by_role("button", name="Hledat bez: tichá").click()
+    page.locator(".grid").wait_for()
+    notes = page.locator(".notices").inner_text()
+    c.that("uvolnění je viditelné", "tichá" in notes and page.locator(".chip.removed").count() == 1, notes)
+
+    c.search("povídat si se spolujezdcem do 3000")
+    if semantic_on:
+        answer = page.locator(".answer").first
+        c.that("sémantika se jen ptá", page.locator(".card").count() == 0 and "Bez ověření" in answer.inner_text(),
+               page.locator(".view").inner_text()[:200])
+        c.shot("10-semanticka-otazka")
+        with page.expect_response(lambda r: "choose=" in r.url):
+            answer.click()
+        page.locator(".grid").wait_for()
+        c.that("po potvrzení ověřené výsledky se zachovanou cenou",
+               "do 3 000 Kč" in page.locator(".chips").inner_text() and len(c.names()) > 0)
+        c.shot("11-po-potvrzeni")
+    else:
+        c.that("bez modelu přizná omezení", "nerozumíme" in page.locator(".question").inner_text())
+        c.shot("10-bez-modelu")
+
+    c.search("recept na guláš")
+    c.that("mimo sortiment bez doporučení", page.locator(".card").count() == 0)
+    c.shot("12-mimo-sortiment")
+    c.search("ZX999999")
+    c.that("neznámý kód nic nenahradí", page.locator(".card").count() == 0
+           and "Jiný za něj nedosazujeme" in page.locator(".question").inner_text())
+    c.search("brzdové destičky na Yamaha MT-07")
+    c.that("kompatibilita se nedomýšlí", page.locator(".card").count() == 0
+           and "Kompatibilitu" in page.locator(".question").inner_text())
+    c.search("<img src=x onerror=window.__x=1>")
+    c.that("dotaz se nevykreslí jako HTML", page.evaluate("() => window.__x === undefined")
+           and page.locator(".view img").count() == 0)
+
+    # Missing data is shown as missing.
+    c.search("bunda")
+    more = page.get_by_role("button", name="Zobrazit další")
+    if more.count():
+        with page.expect_response(lambda r: "limit=50" in r.url):
+            more.click()
+        page.locator(".view:not([aria-busy])").wait_for()
+    text = page.locator(".grid").inner_text()
+    c.that("chybějící sklad je přiznaný", "Dostupnost neuvedena" in text)
+    with page.expect_response(lambda r: "sort=price_asc" in r.url):
+        page.locator(".sort select").select_option("price_asc")
+    page.locator(".view:not([aria-busy])").wait_for()
+    prices = [int("".join(ch for ch in t if ch.isdigit())) for t in page.locator(".grid .price").all_inner_texts()
+              if "Kč" in t]
+    c.that("řazení od nejlevnějších", prices == sorted(prices), str(prices[:6]))
+
+
+def failures_and_races(c, searches):
+    page = c.page
+    page.route("**/next/search*", lambda route: route.abort())
+    c.page.get_by_role("combobox", name="Hledat ve výbavě").fill("rukavice")
+    page.get_by_role("combobox", name="Hledat ve výbavě").press("Enter")
+    page.locator(".panel.error").wait_for()
+    c.shot("13-chyba")
+    c.audit("chyba")
+    page.unroute("**/next/search*")
+    with page.expect_response(lambda r: "/next/search" in r.url):
+        page.get_by_role("button", name="Zkusit znovu").click()
+    page.locator(".grid").wait_for()
+    c.that("opakování po chybě", len(c.names()) > 0)
+
+    # A slow first answer must not overwrite a newer one, and a repeated Enter sends nothing.
+    held = []
+    page.route("**/next/search*q=bunda*", lambda route: held.append(route))
+    box = page.get_by_role("combobox", name="Hledat ve výbavě")
+    before = len(searches)
+    box.fill("bunda")
+    box.press("Enter")
+    box.press("Enter")
+    page.locator(".skeleton").first.wait_for()
+    c.that("stav načítání", page.locator(".skeleton").count() > 0)
+    c.shot("14-nacitani")
+    c.that("dvojí Enter neposílá druhý dotaz", len(searches) - before == 1, str(searches[before:]))
+    c.search("kalhoty")
+    for route in held:
+        try:
+            route.continue_()
+        except Exception:  # Already cancelled by the newer search.
+            pass
+    page.wait_for_timeout(500)
+    c.that("starší odpověď nepřepíše novější",
+           c.names() and all("kalhoty" in n.lower() for n in c.names()), str(c.names()[:2]))
+    page.unroute("**/next/search*q=bunda*")
+
+
+def keyboard(c):
+    """Reach a product and open it with the keyboard alone."""
+    page = c.page
+    c.search("rukavice")
+    page.get_by_role("combobox", name="Hledat ve výbavě").focus()
+    reached = ""
+    for _step in range(80):
+        page.keyboard.press("Tab")
+        reached = c.focused()
+        if reached.startswith("product-"):
+            break
+    c.that("Tab dojde k výrobku", reached.startswith("product-"), reached)
+    page.keyboard.press("Enter")
+    page.locator("dialog.detail[open]").wait_for()
+    page.keyboard.press("Escape")
+    c.that("fokus zpět na výrobek", c.focus_on(reached), c.focused())
+
+
+def percentile(values, share):
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(share * len(ordered)))], 1)
+
+
+def run(semantic_on=False, channel=None, db=None, shots=None):
+    from playwright.sync_api import sync_playwright
+
+    index = Index.open(db or knowledge.default_db("synthetic"))
+    ranker = adaptive.open_semantic(index) if semantic_on else None
+    brand = demo.load_brand()
+    httpd = server.make_server(index, 0, adaptive.Adaptive(index, ranker), brand=brand)
+    thread = threading.Thread(target=httpd.serve_forever)
+    thread.start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/next/demo"
+    shots = Path(shots or SHOTS / ("semantic" if semantic_on else "rules"))
+    shots.mkdir(parents=True, exist_ok=True)
+    report = {"semantic": semantic_on, "channel": channel or "chromium", "passed": 0, "failed": [],
+              "screenshots": [], "timing_ms": {}}
+    try:
+        with sync_playwright() as play:
+            browser = play.chromium.launch(channel=channel)
+            report["browser"] = browser.version
+            for name, (width, height) in VIEWPORTS.items():
+                for scheme in ("light", "dark") if name != "narrow" else ("light",):
+                    context = browser.new_context(viewport={"width": width, "height": height}, locale="cs-CZ",
+                                                  color_scheme=scheme, has_touch=width < 800,
+                                                  reduced_motion="reduce" if name == "narrow" else "no-preference")
+                    page = context.new_page()
+                    page.set_default_timeout(8000)
+                    errors, searches, remote = [], [], []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.on("console", lambda m: errors.append(m.text) if m.type == "error"
+                            and "ERR_FAILED" not in m.text else None)
+                    page.on("request", lambda r: (searches if "/next/search" in r.url else []).append(r.url))
+                    page.on("request", lambda r: remote.append(r.url) if not r.url.startswith(
+                        (url.rsplit("/next", 1)[0], "data:")) else None)
+                    started = time.perf_counter()
+                    page.goto(url)
+                    page.locator(".tile").first.wait_for()
+                    report["timing_ms"][f"{name}-{scheme} první zobrazení"] = round((time.perf_counter() - started) * 1000)
+                    c = Check(page, shots, f"{name}-{scheme}")
+                    try:
+                        if scheme == "dark":
+                            c.that("tmavý vzhled",
+                                   page.evaluate("() => document.documentElement.dataset.theme") == "dark")
+                            c.shot("01-domu")
+                            c.audit("domů")
+                            c.search("nepromokavá bunda do 4000")
+                            c.shot("04-vysledky")
+                            c.audit("výsledky")
+                            c.search("mrznou mi nohy")
+                            c.shot("08-upresneni")
+                            c.audit("upřesnění")
+                        else:
+                            scenarios(c, semantic_on, searches)
+                            failures_and_races(c, searches)
+                            keyboard(c)
+                            times = [c.search(q) for q in QUERIES * 3]
+                            report["timing_ms"][f"{name} hledání po vykreslení"] = {
+                                "p50": percentile(times, 0.5), "p95": percentile(times, 0.95), "calls": len(times)}
+                        if name == "narrow":
+                            c.that("omezený pohyb", page.evaluate(
+                                "() => matchMedia('(prefers-reduced-motion: reduce)').matches"))
+                    except Exception as error:  # Report and continue with the next viewport.
+                        c.that("scénář doběhl", False, f"{type(error).__name__}: {str(error)[:300]}")
+                        c.shot("chyba-scenare")
+                    c.that("žádné chyby v konzoli", not errors, str(errors[:3]))
+                    c.that("žádné požadavky mimo server", not remote, str(remote[:3]))
+                    report["passed"] += len(c.passed)
+                    report["failed"] += [f"{c.prefix}: {item}" for item in c.failed]
+                    report["screenshots"] += c.taken
+                    context.close()
+            browser.close()
+    finally:
+        httpd.shutdown()
+        thread.join()
+        httpd.server_close()
+    if ranker:
+        report["model_stats"] = dict(ranker.stats)
+    (shots / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Browser check of the local demo page")
+    parser.add_argument("--semantic", action="store_true")
+    parser.add_argument("--channel", choices=("msedge", "chrome"))
+    parser.add_argument("--db", type=Path)
+    args = parser.parse_args(argv)
+    report = run(args.semantic, args.channel, args.db)
+    print(json.dumps({k: v for k, v in report.items() if k != "screenshots"}, ensure_ascii=False, indent=2))
+    print(len(report["screenshots"]), "snímků")
+    return 1 if report["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")
+    raise SystemExit(main())

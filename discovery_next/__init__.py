@@ -1,7 +1,7 @@
-"""Discovery Next 0.5.3: opt-in local experiment, separate from the legacy preview."""
+"""Discovery Next 0.5.4: opt-in local experiment, separate from the legacy preview."""
 from pathlib import Path
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 ROOT = Path(__file__).resolve().parent.parent
 # Everything generated or imported lives here; the directory is ignored by Git.
 DATA = ROOT / "data" / "discovery-next"

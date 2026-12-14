@@ -23,7 +23,10 @@ jobs:
       - name: Unit tests (no API key)
         run: python -m unittest discover -v
       - name: JavaScript syntax
-        run: node --check web/sdk/discovery.js
+        run: |
+          node --check web/sdk/discovery.js
+          node --check discovery_next/web/widget.js
+          node --check discovery_next/web/page.js
       - name: Discovery Next smoke benchmark (synthetic)
         run: |
           python -m discovery_next.generate
