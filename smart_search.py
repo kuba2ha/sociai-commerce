@@ -69,6 +69,10 @@ def resolve(query,baseline,use_ai=False):
     result=baseline
     if hybrid.enabled() and not re.search(r"\b(?:ne|neni|nejsem|nejsou|bez|nechci|nikoli|krome)\b",d.norm(query)) and not baseline["filters"].get("negative") and len(detected)==1 and detected[0] in ("heat","rain","glasses") and intent is None:
         result=hybrid.search(query,baseline)
+    # New opt-in compact model guidance after all fast evidence paths.
+    import unified_preview as unified
+    planned=unified.resolve(query,result,use_ai)
+    if planned is not None:return planned
     # Optional clarification: no automatic products from semantic classification.
     import semantic_suggestions as semantic
     if semantic.enabled() and not result["results"] and not result.get("suggestions") and semantic.question_like(query):
