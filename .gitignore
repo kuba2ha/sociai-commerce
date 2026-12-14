@@ -10,3 +10,4 @@ backups/
 logs/
 local_snapshot/
 data/demo-source/
+data/discovery-next/
