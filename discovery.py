@@ -109,7 +109,7 @@ def current_prepared():
 def status():
     import ai_search
     rows=catalogue()
-    return {'total':len(rows),'owner':sum(r['source_kind']=='owner_upload' for r in rows),'public':sum(r['source_kind']=='public_demo' for r in rows),'synthetic':sum(r['source_kind']=='synthetic_demo' for r in rows),'ai_configured':ai_search.configured(),'prepared_enabled':prepared_enabled(),'prepared_ready':prepared_enabled() and rows is _prepared_source and _prepared_snapshot is not None,'categories':LABELS,'vehicles':BIKES}
+    return {'total':len(rows),'owner':sum(r['source_kind']=='owner_upload' for r in rows),'public':sum(r['source_kind']=='public_demo' for r in rows),'synthetic':sum(r['source_kind']=='synthetic_demo' for r in rows),'ai_configured':ai_search.configured(),'openai_configured':ai_search.configured(),'local_advisor_enabled':os.environ.get('SOCIAI_AI_ADVISOR')=='1','unified_preview_enabled':os.environ.get('SOCIAI_UNIFIED_PREVIEW')=='1','hybrid_preview_enabled':os.environ.get('SOCIAI_HYBRID_PREVIEW')=='1','prepared_enabled':prepared_enabled(),'prepared_ready':prepared_enabled() and rows is _prepared_source and _prepared_snapshot is not None,'categories':LABELS,'vehicles':BIKES}
 
 def intent(q):
     import ai_search
