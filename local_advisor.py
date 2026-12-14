@@ -99,11 +99,12 @@ def route(q,intent,rows):
     if original:
         cats=cats&original
     if not cats:return None
+    kind=policy.water_kind(q) if intent=="rain" else intent
     eligible=[]
     for r in rows:
         if r["category"] not in cats:continue
         if (intent=="cold" or f["winter"]) and not r["winter"]:continue
-        if intent in ("heat","rain") and not policy.evidence(r,intent):continue
+        if intent in ("heat","rain") and not policy.evidence(r,kind):continue
         if (intent=="glasses" or f["glasses"]) and not r["glasses"]:continue
         eligible.append(r)
     eligible.sort(key=lambda r:(r["source_kind"]!="public_demo",r["price"] is None,r["price"] or 0,r["sku"]))
@@ -141,7 +142,10 @@ def enhance(query,baseline):
         return dict(baseline,ai_status="fallback")
     finally:LOCK.release()
     result=dict(baseline,ai_status="used",ai_intent=intent,ai_ms=round((time.perf_counter()-start)*1000))
-    if intent in ROUTES and question_like(query) and safe_expansion(query,rows):
+    import requirement_guard as guard
+    # An interpretation may not replace a request with a narrower stated need.
+    carried=(guard.WATER,) if intent=="rain" else ()
+    if intent in ROUTES and question_like(query) and safe_expansion(query,rows) and not guard.unverified(query,carried):
         proposed=route(query,intent,rows)
         if proposed is not None:
             items,advice=proposed
@@ -159,7 +163,7 @@ def enhance(query,baseline):
             original.sort(key=lambda r:(r["source_kind"]!="public_demo",preferred.get(r["sku"],999)))
             return dict(result,results=original,engine="ai_name")
         # No exact result: user must select a real candidate name explicitly.
-        if safe_name_suggestions(query):
+        if safe_name_suggestions(query) and not guard.unverified(query):
             names=[r["name"] for r in chosen if r["source_kind"]=="public_demo"]
             return dict(result,suggestions=list(dict.fromkeys(baseline.get("suggestions",[])+names))[:5],engine="ai_name_suggestion")
     return result

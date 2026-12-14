@@ -2,6 +2,7 @@ import tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import app
+from isolated_env import setUpModule, tearDownModule
 class TestCommerce(unittest.TestCase):
  def setUp(self):
   self.t=tempfile.TemporaryDirectory(); self.old=app.DB; app.DB=Path(self.t.name)/'test.sqlite3'; app.init()

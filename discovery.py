@@ -136,7 +136,12 @@ def intent(q):
     s=re.sub(r'\b22[., ]?0[56]\b',' ',s)
     s=re.sub(r'\b(?:zim\w*|tepl\w*|chlad\w*|zateplen\w*|mraz\w*|bryl\w*|dioptrick\w*|oblec\w*|clovek\w*|pocasi|cestovn\w*|vylety|motork\w*|motorce|motocykl\w*|jezdit|nosim|termo\w*)\b',' ',s)
     words=[w for w in re.findall(r'[a-z0-9]+',s) if len(w)>1 and w not in core.STOP and w not in {'tisic','tis','kc','korun','toto','nejak','neco','nosim','zimu','proti','potreboval','chtel','jsem','aby','byla','taky','je','jak','jakou','jake','jezdim','jizdu','jizdy','kdyz','hodne','nejakou','nejake','zahrat','mrznu'}]
-    return dict(categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,strict_budget=strict_budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
+    # An explicit waterproof request is a hard filter on catalogue wording,
+    # not a text match that "bez nepromokavé membrány" would also satisfy.
+    proof=r'(?:nepromok(?:av|n|l)\w*|vodotesn\w*|waterproof)'
+    waterproof=bool(re.search(r'\b'+proof+r'\b',norm(q)))
+    words=[w for w in words if not re.fullmatch(proof,w)]
+    return dict(waterproof=waterproof,categories=sorted(cats),winter=winter,glasses=glasses,part=part,max_price=budget,strict_budget=strict_budget,stock=f['in_stock'],homologation=f['homologation'],size=size,words=words,strict_weight=bool(re.search(r'\b\d+(?:[.,]\d+)?\s*(?:kg|g|gramu|gram)\b',norm(q))),negative=bool(re.search(r'\b(?:nechci|krome|nikoli|nikoliv|bez|ne)\b',norm(q))))
 
 @functools.lru_cache(maxsize=8192)
 def text_fields(name,brand,pn,sku,description):
@@ -325,6 +330,10 @@ class PreparedCatalogue:
             ids=cat_ids if ids is None else ids&cat_ids
         return range(len(self.rows)) if ids is None else sorted(ids)
 
+def proven_waterproof(row):
+    import hybrid_policy
+    return hybrid_policy.evidence(row,'waterproof')
+
 def model_suggestions(query,items,prepared=None):
     """Offer explicit completions; never return a guessed model as an exact hit."""
     q=norm(query)
@@ -350,6 +359,7 @@ def model_suggestions(query,items,prepared=None):
             and (not f['categories'] or r['category'] in f['categories'])
             and (f['max_price'] is None or r['price'] is not None and r['price']<=f['max_price'] and (not f['strict_budget'] or r['price']<f['max_price']))
             and (not f['winter'] or r['winter']) and (not f['glasses'] or r['glasses'])
+            and (not f['waterproof'] or proven_waterproof(r))
             and (not f['homologation'] or f['homologation'] in r['homologation'])
             and (not f['size'] or f['size'] in r['sizes'].split(','))
             and (not f['stock'] or r['stock'] is not None and r['stock']>0) for r in (items if prepared is None else (items[i] for i in prepared.normal_candidates(brands,set(f['categories']),words)))):
@@ -416,6 +426,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if cats and r['category'] not in cats:return False
         if f['winter'] and not r['winter']:return False
         if f['glasses'] and not r['glasses']:return False
+        if f['waterproof'] and not proven_waterproof(r):return False
         if max_price is not None and (r['price'] is None or r['price']>max_price):return False
         if f['strict_budget'] and r['price'] is not None and r['price']>=f['max_price']:return False
         if (stock or f['stock']) and not (r['stock'] is not None and r['stock']>0):return False
@@ -428,7 +439,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
     # general path; do not make a truncated candidate list their input.
     fast_total=None
     fast_rows=None
-    if prepared is not None and cats and not brands and not f['words'] and not real_only and not use_ai and sort=='relevance' and not (f['winter'] or f['glasses'] or f['homologation'] or f['size'] or stock or f['stock']):
+    if prepared is not None and cats and not brands and not f['words'] and not real_only and not use_ai and sort=='relevance' and not (f['winter'] or f['glasses'] or f['waterproof'] or f['homologation'] or f['size'] or stock or f['stock']):
         fast_rows,fast_total=prepared.broad_price(cats,max_price,f['strict_budget'] and max_price==f['max_price'])
     for i in (() if fast_rows is not None else range(len(items)) if prepared is None else prepared.normal_candidates(brands,cats,f['words'])):
         r=items[i]
@@ -440,7 +451,7 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
             # and exact words that are already valid global catalogue tokens.
             if allow_fuzzy and prepared is None:add_approximate(r)
             continue
-        if not (cats or brands or f['words'] or f['glasses'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
+        if not (cats or brands or f['words'] or f['glasses'] or f['waterproof'] or max_price is not None or f['homologation'] or f['size'] or stock or f['stock']):continue
         priority={'public_demo':2,'owner_upload':1,'synthetic_demo':0}[r['source_kind']]
         ranked.append((points,priority,r))
     if not ranked and prepared is not None and allow_fuzzy:
@@ -489,13 +500,14 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         reason=[]
         if f['winter']:reason.append('tepelná vložka nebo zimní určení')
         if f['glasses']:reason.append('popis uvádí přípravu pro brýle')
+        if f['waterproof']:reason.append('popis uvádí nepromokavost')
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
         out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':('Přibližná shoda názvu; ověřte model' if recovered else ', '.join(reason) or 'shoda názvu, kategorie nebo parametrů')})
     message='Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.'
     # Explain a pure category/upper-price data gap without relaxing the limit.
     # Do not suggest a higher budget when other requirements might be missing.
-    if not out and cats and max_price is not None and not (brands or f['words'] or real_only or stock or f['stock'] or f['winter'] or f['glasses'] or f['size'] or f['homologation'] or vehicle):
+    if not out and cats and max_price is not None and not (brands or f['words'] or real_only or stock or f['stock'] or f['winter'] or f['glasses'] or f['waterproof'] or f['size'] or f['homologation'] or vehicle):
         lowest=min((r['price'] for r in items if r['category'] in cats and r['price'] is not None and r['price']>=0),default=None)
         if lowest is not None and (lowest>max_price or (f['strict_budget'] and lowest==max_price)):
             message=f'V testovacím katalogu není položka této kategorie v zadaném rozpočtu. Nejnižší známá cena ve vzorku je {lowest:g} Kč (referenční nebo fiktivní cena, nikoli živá nabídka). Cenový limit jsme nezvýšili.'

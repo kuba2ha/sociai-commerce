@@ -1,5 +1,6 @@
 import unittest
 import discovery_assistant as a
+from isolated_env import setUpModule, tearDownModule
 
 class AssistantTests(unittest.TestCase):
     def test_year_prompt(self):

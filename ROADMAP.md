@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-14. Current development preview: 0.4.8 acceptance corrections; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-14. Current development preview: 0.4.9 compositional needs (awaiting CTO review and browser retest); 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -36,3 +36,5 @@ Immediate next step: git status, git --version, gh --version, python --version, 
 0.4.7: integrate compact AI category proposals as explicit new-search choices in the Discovery widget. Preserve exact and evidence-based paths. Require real local browser acceptance, live-model tests, attribute validation and real catalogue before automatic semantic product recommendation. Notebook CPU development continues; desktop GPU benchmark deferred.
 
 0.4.8: owner acceptance failed; correct data-gap messaging and narrowly recover evidence-backed original needs, clarify unavailable wireless/noise data. Do not claim general relevance from these regression cases. Next require local browser retest and representative authorized product export, with real product attributes and independent query set.
+
+0.4.9: replace sentence-by-sentence recovery for body-part cold/wet needs with compositional slots; highway noise and modular helmet under 3000 CZK remain partial because noise data and an in-budget item are missing from the sample. Review fixes separate waterproof from water resistant and keep unprovable requirements visible; structured waterproof, material and certification attributes belong in the authorized export. Next: owner browser retest with own wording, then a representative authorized product export with warmth, waterproof and noise attributes and an independently written query set.

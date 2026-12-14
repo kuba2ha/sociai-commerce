@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import structured_assortment as s
 import discovery_assistant as a
+from isolated_env import setUpModule, tearDownModule
 
 class StructuredAssortmentTests(unittest.TestCase):
     def setUp(self):

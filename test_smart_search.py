@@ -5,6 +5,7 @@ import discovery as d
 import smart_search as smart
 import performance_audit as audit
 import local_advisor as advisor
+from isolated_env import setUpModule, tearDownModule
 
 class SmartSearchTests(unittest.TestCase):
     def setUp(self):

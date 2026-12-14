@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 import discovery as d
+from isolated_env import setUpModule, tearDownModule
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):self.rows=d.public_sample()+d.synthetic()
     def search(self,q,**kw):return d.search(q,rows=self.rows,**kw)

@@ -6,6 +6,7 @@ import discovery as d
 import discovery_assistant as assistant
 import local_advisor as advisor
 import smart_search as smart
+from isolated_env import setUpModule, tearDownModule
 
 class SemanticSuggestionTests(unittest.TestCase):
     def setUp(self):

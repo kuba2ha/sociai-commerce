@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 import prepared_scale_audit as p
+from isolated_env import setUpModule, tearDownModule
 
 class PreparedScaleAuditTests(unittest.TestCase):
     @classmethod

@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 import discovery as d
 import scale_audit as scale
+from isolated_env import setUpModule, tearDownModule
 
 class PreparedCatalogueTests(unittest.TestCase):
     @classmethod

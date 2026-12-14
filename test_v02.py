@@ -1,6 +1,7 @@
 import unittest,tempfile,uuid,base64,io,zipfile
 from pathlib import Path
 import app,commerce2 as v
+from isolated_env import setUpModule, tearDownModule
 class V2(unittest.TestCase):
  def setUp(self):
   self.t=tempfile.TemporaryDirectory();self.old=app.DB;app.DB=Path(self.t.name)/'db';app.init();self.s=str(uuid.uuid4())

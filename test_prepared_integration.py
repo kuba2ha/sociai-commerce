@@ -8,6 +8,7 @@ import app
 import discovery as d
 import discovery_assistant as assistant
 import hybrid_preview as preview
+from isolated_env import setUpModule, tearDownModule
 
 class PreparedIntegrationTests(unittest.TestCase):
     def enter_patch(self,manager):

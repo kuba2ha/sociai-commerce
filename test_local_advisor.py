@@ -4,6 +4,7 @@ import discovery as d
 import discovery_assistant as assistant
 import local_advisor as a
 import hybrid_policy as p
+from isolated_env import setUpModule, tearDownModule
 
 class LocalAdvisorTests(unittest.TestCase):
     def setUp(self):

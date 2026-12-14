@@ -1,5 +1,6 @@
 import unittest
 import intent_audit as a
+from isolated_env import setUpModule, tearDownModule
 class IntentAuditTests(unittest.TestCase):
     def test_classify_and_margin(self):
         p={"cold":[[1.,0.]],"heat":[[0.,2.]],"other":[[-1.,0.]]}

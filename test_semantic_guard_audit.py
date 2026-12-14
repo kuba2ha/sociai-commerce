@@ -1,6 +1,7 @@
 import unittest
 import semantic_guard_audit as guard
 import local_advisor as advisor
+from isolated_env import setUpModule, tearDownModule
 
 class SemanticGuardAuditTests(unittest.TestCase):
     @classmethod

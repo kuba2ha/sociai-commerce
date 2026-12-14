@@ -4,6 +4,7 @@ import discovery_assistant as assistant
 import discovery as d
 import local_advisor as advisor
 import moto_recovery as recovery
+from isolated_env import setUpModule, tearDownModule
 
 class MotoRecoveryTests(unittest.TestCase):
     def setUp(self):
