@@ -81,12 +81,18 @@ class PreparedIntegrationTests(unittest.TestCase):
         self.assertTrue(request("/api/discovery/status")["prepared_ready"])
 
     def test_owner_reported_budget_nonempty(self):
-        # The public/synthetic reference corpus contains eligible products.
-        # A vacuous all([]) or parity of two empty result sets is not a pass.
+        # Actual public/synthetic reference corpus has no modular helmet <=3000.
+        # Test the data gap and then a controlled fixture with a valid match.
+        self.assertEqual(min(r["price"] for r in self.rows if r["category"]=="modular" and r["price"] is not None),3490)
         for mode in ("0","1"):
             with patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":mode,"SOCIAI_UNIFIED_PREVIEW":"0"}):
                 for q in ("výklopná helma do 3000 Kč","vyklopna helma do 3000 kc"):
                     with self.subTest(mode=mode,q=q):
+                        self.catalogue.return_value=self.rows
                         for r in (d.search(q),assistant.assist(q)):
-                            self.assertTrue(r["results"],r)
-                            self.assertTrue(all(x["category"]=="modular" and x["price"] is not None and 0<=x["price"]<=3000 for x in r["results"]))
+                            self.assertFalse(r["results"],r)
+                            self.assertIn("3490 Kč",r["message"])
+                        self.catalogue.return_value=self.rows+(d.product("test-affordable","Fiktivní výklopná helma (DEMO)","SOCIAI LAB","modular",2990),)
+                        for r in (d.search(q),assistant.assist(q)):
+                            self.assertEqual([x["sku"] for x in r["results"]],["test-affordable"],r)
+                        self.catalogue.return_value=self.rows
