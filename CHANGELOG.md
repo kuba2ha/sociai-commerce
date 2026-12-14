@@ -1,5 +1,12 @@
 # Changelog
 
+## Discovery Next 0.5.3 — adaptive routing (branch dev/discovery-next-0.5.3, awaiting CTO review)
+- New opt-in `mode=adaptive` on the Next endpoint (`--adaptive` rules only, `--semantic` with local BGE-M3). Default mode, legacy app, database schema and 0.5.2 lab unchanged.
+- Routes: exact identifier, rules, disclosed single-meaning typo repair, compositional body-part/problem needs, semantic fallback. Embeddings only order verified products, propose a product type as a question or reject; they never remove an unread word. Separate abstention states and short Czech questions; no raw candidates in customer responses.
+- Thresholds calibrated on a developer DEV split, frozen and bound to model digest and corpus. New `warmth` requirement (verified insulation or heating).
+- Developer holdout (44, not independent; its results were inspected before final wording and typo-target corrections): correct response 34/44 with model, 27/44 without; false confirmations 0/28; constraint violations 0; out-of-domain rejected 5/8, two in-domain queries wrongly rejected. Calibration is weak on templated synthetic text. HTTP p95 168 ms with empty query cache, 53 ms repeated.
+- Local Windows: 393/393 tests (363 previous, 30 new), JavaScript syntax check and offline smoke passed; GitHub Actions for this implementation not yet verified.
+
 ## Discovery Next 0.5.2 — hybrid retrieval lab (branch dev/discovery-next-0.5.2, awaiting CTO review)
 - Fixes: llm_candidate products and variants can no longer become confirmed matches (import and load refuse them; database schema 2, re-import needed); typed attribute validation, conflicting facts become unknown; certification needs the exact standard and class (AAA no longer satisfies AA, "neověřeno" proves nothing); an explicit minimum ("alespoň AA", "AA nebo vyšší") is a separate requirement that higher classes satisfy; default databases are versioned (*-v2.sqlite3) and an older-schema file is never overwritten; breathable, mesh fabric and intercom mesh network are separate; Pinlock readiness no longer confirms an included Pinlock; unknown enum words no longer pass as facts (a "partial" water value confirmed rain protection before); a lone numeric SKU is recognised.
 - Relevance order is BM25 over name, brand, model and description instead of price/ID; explicit price sort unchanged.

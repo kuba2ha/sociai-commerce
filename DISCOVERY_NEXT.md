@@ -1,9 +1,9 @@
-# SOCIAI Discovery Next 0.5.2 – lokální experiment
+# SOCIAI Discovery Next 0.5.3 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
-Zadání: `research/IMPLEMENTATION_0.5.1.md`, `research/IMPLEMENTATION_0.5.2.md`.
+Zadání: `research/IMPLEMENTATION_0.5.1.md`, `0.5.2.md`, `0.5.3.md`.
 
 **Po aktualizaci na 0.5.2 je nutné data znovu importovat** (schéma databáze 2). Výchozí soubory
 mají verzi v názvu (`synthetic-v2.sqlite3`), takže staré databáze zůstávají beze změny. Starou
@@ -38,6 +38,109 @@ python -m discovery_next.knowledge --source snapshot --input ../SOCIAI-MotoVsem/
 ```
 
 Vše vygenerované a importované je v `data/discovery-next/` (ignorováno Gitem).
+
+## Adaptivní služba (0.5.3)
+
+Druhé zapnutí nad stejným endpointem; bez `&mode=adaptive` se odpovědi nemění.
+
+```powershell
+$env:SOCIAI_NEXT = "1"
+python -m discovery_next.server --semantic      # pravidla + BGE-M3
+python -m discovery_next.server --adaptive      # jen pravidla, bez modelu
+# http://127.0.0.1:8791/next/search?q=mrznou+mi+prsty&mode=adaptive
+```
+
+`--diagnostics` (jen pro vývojáře) přidá trasu, kosinovou podobnost (vyšší = bližší), pořadí,
+model, digest, verzi dokumentu a otisk sortimentu. Zákaznická odpověď nic z toho neobsahuje.
+
+Trasy, od nejlevnější:
+
+1. **Přesný kód** – jen přesná shoda; neznámý kód nikdy nenahradí jiný výrobek.
+2. **Pravidla** – typ, název a filtry; model se nevolá.
+3. **Překlep** – jen jednoznačná oprava na typ výrobku, část těla nebo potíž; oprava se zákazníkovi
+   ukáže. Na podmínku („skladné“ → „skladem“) se neopravuje.
+4. **Potřeba** – část těla a potíž („mrznou mi prsty“ → rukavice se zateplením nebo vyhříváním).
+   Jen když slovník vysvětlí všechna nepřečtená slova. BGE-M3 řadí ověřené položky; při
+   podobnosti pod prahem se z odpovědi stane otázka.
+5. **Sémantika** – žádné slovo nerozpoznáno: model smí jen navrhnout typ jako otázku („Hledáte
+   interkom?“) nebo dotaz odmítnout. Potvrzené výsledky přijdou až po potvrzení zákazníkem.
+
+Stavy odpovědi: `confirmed`, `ambiguous_intent`, `missing_attribute`, `no_verified_product`,
+`out_of_domain`, `model_unavailable`. Hybridní RRF se nepoužívá: v 0.5.2 nepřinesl zlepšení.
+
+Sémantika funguje jen na syntetických datech do 2 000 produktů a jen se zmraženou kalibrací
+(`discovery_next/calibration.json`) pro stejný model i sortiment; jinak běží jen pravidla. Časový
+limit dotazu na model je 2 s; vektory dotazů se drží jen v paměti (256). Lokální LLM pro
+porozumění dotazu se nepřidával.
+
+```powershell
+python -m discovery_next.adaptive_eval calibrate                 # jen DEV
+python -m discovery_next.adaptive_eval evaluate --split holdout  # --no-semantic bez modelu
+python -m discovery_next.adaptive_eval latency
+python -m discovery_next.adaptive_eval judgments                 # formulář pro prodejce
+```
+
+Formulář pro prodejce je `data/discovery-next/adaptive/judgments-holdout.csv` (středník, UTF-8):
+řádek na zobrazený produkt nebo na odpověď bez produktu. Prodejce vyplní `relevance_0_3`
+(0 nesouvisí, 1 okrajově, 2 vhodné, 3 přesně), `constraints_ok_yes_no`, `response_ok_yes_no`
+(byla otázka nebo odmítnutí správně?) a `comment`.
+
+### Naměřeno 0.5.3
+
+2026-12-14, stejný stroj a model jako 0.5.2 (CPU, bez GPU), 600 syntetických produktů. DEV
+(27 dotazů) slouží ke kalibraci, holdout (44 dotazů) byl napsán předem.
+
+**Holdout není nezávislé hodnocení.** Obě sady psal vývojář kódu a výsledky holdoutu včetně
+jednotlivých selhání byly prohlédnuty před posledními opravami. Po prvním běhu holdoutu se:
+
+- opravil text navrženého dotazu u potřeb („zima“ → „teplé“),
+- přeformulovala jedna doplňující otázka,
+- z cílů opravy překlepů odebraly „skladem“, „velikost“ a slova vlastností,
+- u nenalezeného označení s číslicemi začalo ptát na kód.
+
+Prahy se neměnily a souhrnná čísla holdoutu po opravách zůstala stejná. Latence byly změřeny před
+poslední z těchto oprav. Další ladění by tento holdout nemělo používat jako kontrolní sadu.
+
+| Holdout (44) | starý režim | adaptivní bez modelu | adaptivní s BGE-M3 |
+|---|---|---|---|
+| Správná odpověď | neměřeno | 27/44 | 34/44 |
+| Potvrzeno, kde potvrzeno být má | 8/16 | 16/16 | 15/16 |
+| Falešná potvrzení | 0/28 | 0/28 | 0/28 |
+| Porušené tvrdé podmínky | 0 | 0 | 0 |
+| Správně navržený typ | – | 0/6 | 3/6 |
+| Odmítnuto mimo sortiment | – | 0/8 | 5/8 |
+| V sortimentu chybně odmítnuto | – | 0 | 2 |
+| Recall@10 / nDCG@10 (16 dotazů) | neměřeno | 0,60 / 1,00 | 0,54 / 0,94 |
+
+Recall@10 je standardní (jmenovatel jsou všechny relevantní položky, často desítky). DEV s modelem:
+19/27, potvrzení 4/4, falešná 0/23, mimo sortiment 9/12.
+
+Selhání holdoutu s modelem:
+
+- „aby mi nemrzly prsty do 2000“: správné čtení potřeby, ale podobnost pod prahem → jen otázka.
+- „kam si mám sbalit oblečení na výlet“, „když leje, co si vzít navrch“: chybně mimo sortiment.
+- „boxerské pytle“, „jízdní kolo pro děti“, „prací prášek“: navržen typ výrobku místo odmítnutí.
+- „potřebuju vyměnit olej i s filtrem“, „něco prodyšného na tělo pod kombinézu“, „nechci kalhoty ale
+  něco podobného“: místo otázky na záměr hlášen neověřitelný požadavek.
+- „bunda do 50 Kč“: hlášena neznámá cena (některé bundy ji nemají), očekávalo se „nic“.
+
+**Kalibrace je slabá.** Na DEV se podobnosti dotazů mimo sortiment a v sortimentu překrývají
+(nejvyšší mimo 0,50, nejnižší v sortimentu 0,36); první navržený typ byl správně jen 5/10.
+Zvolené prahy: odmítnout pod 0,4326, jeden návrh od rozdílu 0,0122. Na šablonových popisech
+nelze práh považovat za přenositelný.
+
+Celá odpověď přes lokální HTTP (ms, p50 / p95; 44 dotazů, 1 studený a 3 opakované průchody):
+
+| Režim | prázdná cache dotazů | opakování |
+|---|---|---|
+| starý | 41 / 56 | 42 / 58 |
+| adaptivní bez modelu | 45 / 53 | 40 / 55 |
+| adaptivní s BGE-M3 | 50 / 168 | 34 / 53 |
+
+Embedding dotazu (17 volání): p50 106 ms, p95 175 ms; celá odpověď sémantické trasy 130 / 191 ms,
+trasy potřeby 124 / 201 ms. 51 zásahů cache, 0 chyb a 0 vypršení; vynucený limit 1 ms skončil
+`model_unavailable`. Studené nahrání modelu do paměti se neměřilo (model už běžel); server ho
+provede při startu. Testy: 393/393 (363 původních, 30 nových), offline s náhradním embedderem.
 
 ## Laboratoř vyhledávání (0.5.2)
 
@@ -187,13 +290,14 @@ takže nula porušení tam nic nedokazuje.
 
 ## Omezení
 
-- Ověřené shody: žádné sémantické hledání, oprava překlepů, synonyma ani skloňování mimo
-  vyjmenované vzory. Sémantika je jen v diagnostické laboratoři a není napojená na server ani UI.
+- Výchozí režim: žádné sémantické hledání ani oprava překlepů. Adaptivní režim je umí jen
+  v popsaných mezích a není napojený na UI.
+- Sémantika sama nic nepotvrzuje, takže dotazy vlastními slovy většinou skončí otázkou.
 - Slovník slotů je ručně psaný a neúplný: viskozita oleje, rozměr pneumatik, hmotnost, rozsah
   „2000–3000“ nebo „za 3000“ zatím nic nepotvrdí.
 - Fitment tabulka se ukládá, ale žádný dotaz ji zatím nepotvrzuje (chybí výběr přesné varianty a roku).
 - Značka vozidla v dotazu (i u oblečení značky BMW, KTM…) se bere jako kompatibilita a nic nepotvrdí.
 - Index je v paměti a po importu se musí znovu načíst. Ověřuje se každý kandidát, takže široké
   dotazy rostou lineárně s katalogem.
-- Otevřené: reprezentativní skutečný katalog, nezávislé hodnocení relevance, práh pro odmítnutí
-  u sémantiky, plné indexování 70k, měření pod souběhem, UI a test v prohlížeči, PostgreSQL.
+- Otevřené: reprezentativní skutečný katalog, nezávislé hodnocení relevance, spolehlivý práh pro
+  odmítnutí u sémantiky, plné indexování 70k, měření pod souběhem, UI a test v prohlížeči, PostgreSQL.

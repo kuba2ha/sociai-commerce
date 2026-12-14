@@ -1,0 +1,19 @@
+{
+  "model": "bge-m3:latest",
+  "model_digest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+  "doc_version": "name-description-v1",
+  "corpus_digest": "04784b3eaebedb39",
+  "reject_below": 0.4326,
+  "single_margin": 0.0122,
+  "split": "developer-authored DEV, synthetic corpus",
+  "observations": {
+    "in_domain": 12,
+    "out_of_domain": 12,
+    "min_in_domain_cosine": 0.3564,
+    "max_out_of_domain_cosine": 0.4992,
+    "dev_in_domain_below": 2,
+    "dev_out_of_domain_accepted": 3,
+    "suggestions": 10,
+    "first_type_right": 5
+  }
+}
