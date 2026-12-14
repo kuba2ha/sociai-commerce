@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- 0.4.8: live API confirmed active local model but wrong/empty responses and missing budget inventory. Correct nonempty regression's corpus assumption, explain exact price gap, evidence-gated bounded recovery for four owner needs, targeted clarification of wireless/noise, distinguish local flags from cloud API configuration. No real catalogue expansion; live acceptance pending.
 - 0.4.7 acceptance follow-up: owner rated 5/15 pass, 3 partial, 7 fail; all six natural-language cases failed. Add nonempty budget regression; live process/API diagnosis required before further integration.
 - 0.4.7: opt-in live Discovery compact AI query guidance, controlled suggestions using original query signals and explicit new-search confirmation; no unverified automatic recommendations. Actual HTTP regression tests with mocked model. Owner confirmed 259 tests in 0.4.6; CPU plan latency 2.84–4.46 s (one timeout).
 - 0.4.6: owner semantic lab revealed five ambient-flag test failures, wrong dense categories and Qwen selections taking 53–59 s (2/8). Isolate baseline test flags; add compact query planning and category-filtered dense diagnostic with latency/error reporting. No storefront changes or hard-constraint guarantees.
