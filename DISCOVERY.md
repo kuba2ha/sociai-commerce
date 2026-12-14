@@ -111,3 +111,9 @@ Cause: nothing related fingers to gloves, evidence recovery only matched whole s
 Manual retest in the browser with the usual preview flags: the failed query should show winter gloves marked as catalogue candidates, without an AI step. "Zebou mě nohy" should ask. "Mrznou mi prsty na nohou" should report that no winter footwear is documented.
 
 Not covered: head, ears, torso and whole-body cold; heat/sweat; typos of complaint verbs; queries with words outside the list. Temperature ratings are not in the data.
+
+## 0.4.9 review fixes — waterproofing and kept requirements
+
+Voděodolný is not nepromokavý. An explicit waterproof wording in the query (nepromok-, vodotěsný, waterproof, promokne) accepts only products whose catalogue text states nepromokavý, vodotěsný or waterproof, in rule search, evidence recovery, advisor routing and hybrid candidates. A general "do deště" request still accepts water resistance. "WP" in a name and the noun "nepromokavost" are not evidence. The text is read for the whole product, so wording about a single part (a pocket) cannot be told apart; a structured attribute is needed.
+
+`requirement_guard.py` runs before model guidance, semantic suggestions and the local advisor. When no rule answered and the request holds something they would drop, the customer gets a question quoting it, with no products and no suggested search. Words are recognised from a finite list, so an unusual but harmless wording can also be asked about.

@@ -16,6 +16,8 @@ AGENTS.md above is the source of truth for product and security rules. Also read
 ## Rules for language handling
 
 - Do not fix a failed query by adding its sentence. Extend a slot (body part, problem, product head, property, constraint) and add variation, negative and ambiguous tests.
+- Voděodolný is not nepromokavý; use `hybrid_policy.water_kind` for any new water check.
+- A new AI fallback must pass `requirement_guard` first, so no stated requirement disappears.
 - A word that is not understood means abstain. Never add a word to `need_parser.CONTEXT` if it could narrow the product choice.
 - Product properties come from catalogue data only. Report missing data; never relax a stated constraint.
 - Test modules that touch search import `setUpModule, tearDownModule` from `isolated_env`.

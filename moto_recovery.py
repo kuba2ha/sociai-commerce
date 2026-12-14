@@ -45,7 +45,6 @@ PREVIEW_CLARIFY=(
 
 PATTERNS={
  "shirt":r"\btrik[oa]\b",
- "waterproof":r"\b(?:nepromokav\w*|waterproof|vodotesn\w*)\b",
  "glasses_text":r"\b(?:priprav\w*\s+pro|prostor\w*\s+pro|vhodn\w*\s+pro|pro)\s+dioptricke\s+bryle\b",
  "under_suit":r"\bpod\s+(?:kozenou\s+)?kombinezu\b",
  "textile":r"\btextiln\w*\b",
@@ -55,7 +54,7 @@ PATTERNS={
 NEGATIVE=re.compile(r"\b(?:bez|neni|nejsou|nikoli|nezaruc\w*|nem[aá]|neobsahuje)\b")
 def evidence(row,key):
     if key in ("winter","glasses"):return row.get(key) is True
-    if key=="rain":return policy.evidence(row,"rain")
+    if key in ("rain","waterproof"):return policy.evidence(row,key)
     if key=="not_winter":return row.get("winter") is False
     if key=="heat":return policy.evidence(row,"heat")
     text=d.norm(row.get("name","")+" "+row.get("description",""))
@@ -79,7 +78,8 @@ def compose(query,baseline,rows):
         return ask("Popisujete potíž s jinou částí těla, než pro kterou je zvolený druh zboží. Co hledáte především?")
     if need["unsupported"]:
         return ask("Teplotní rozsah ani vyhřívání v katalogu doložené nemáme, proto tuto podmínku nemůžeme potvrdit. Chcete hledat bez ní?")
-    required=(["winter"] if need["cold"] else [])+(["rain"] if need["waterproof"] else [])
+    water=policy.water_kind(query)
+    required=(["winter"] if need["cold"] else [])+([water] if need["waterproof"] else [])
     groups={c:[] for c in sorted(need["categories"])}
     for row in rows:
         price=row["price"]
@@ -94,7 +94,7 @@ def compose(query,baseline,rows):
         group.sort(key=lambda r:(r["source_kind"]!="public_demo",r["price"] is None,r["price"] or 0,r["sku"]))
     # Alternate categories so one body part cannot push another off the page.
     eligible=[g[i] for i in range(max(map(len,groups.values()),default=0)) for g in groups.values() if i<len(g)]
-    wanted=" + ".join(([ "zimní určení"] if need["cold"] else [])+(["ochrana proti vodě v popisu"] if need["waterproof"] else []))
+    wanted=" + ".join(([ "zimní určení"] if need["cold"] else [])+(["nepromokavost v popisu" if water=="waterproof" else "ochrana proti vodě v popisu"] if need["waterproof"] else []))
     missing=[LABELS[c] for c,g in groups.items() if not g]
     result=present(baseline,eligible)
     understood="Rozumíme, že hledáte "+", ".join(LABELS[c] for c in groups)+" ("+wanted+"). "
@@ -131,6 +131,7 @@ def recover(query,baseline,rows):
     body=OPENING.sub("",body)
     for pattern,cats,required in (RULES+PREVIEW_RULES if preview else RULES):
         if not re.fullmatch(pattern,body):continue
+        required=tuple(policy.water_kind(body) if k=="rain" else k for k in required)
         eligible=[]
         for row in rows:
             if row["category"] not in cats:continue

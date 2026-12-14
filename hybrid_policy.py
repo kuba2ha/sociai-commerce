@@ -14,14 +14,22 @@ HEAT=re.compile(r'\b(?:potim|potit|poceni|potu|propoc\w*|odvod\s+potu|hork\w*|pr
 # An explicit positive term is only a catalogue evidence signal, not certification.
 DRY_EVIDENCE=re.compile(r'\b(?:nepromokav\w*|vodotesn\w*|waterproof|vodoodoln\w*|vodeodoln\w*)\b')
 HEAT_EVIDENCE=re.compile(r'\b(?:odvetr\w*|prodysn\w*|odvod\s+potu|odvadi\s+pot|odvod\w*\s+(?:pot\w*|vlhkost\w*)|odvadi\s+vlhkost|ventil\w*|sitov\w*|sito\w*|sitovin\w*)\b')
+# Water resistance is not waterproofness. Adjective forms only: a noun such as
+# "nepromokavost neuvedena" proves nothing.
+WATERPROOF_EVIDENCE=re.compile(r'\b(?:nepromokav(?:y|a|e|ou|ym|ych|ymi|eho|emu|em)|vodotesn(?:y|a|e|ou|ym|ych|ymi|eho|emu|em)|waterproof)\b')
+WATERPROOF_REQUEST=re.compile(r'\b(?:nepromok\w*|nepromoc\w*|nezmok\w*|promok\w*|promaca\w*|vodotesn\w*|waterproof)\b')
+def water_kind(query):
+    """'waterproof' when the customer asks for it, else general rain protection."""
+    return 'waterproof' if WATERPROOF_REQUEST.search(d.norm(query)) else 'rain'
 NEGATIVE_EVIDENCE=re.compile(r'\b(?:neni|nejsou|bez|nikoli|nezaruc\w*)\b')
 def evidence(row,kind):
     text=d.norm(row.get('name','')+' '+row.get('description',''))
-    pattern=DRY_EVIDENCE if kind=='rain' else HEAT_EVIDENCE
+    pattern={'rain':DRY_EVIDENCE,'waterproof':WATERPROOF_EVIDENCE}.get(kind,HEAT_EVIDENCE)
     # Reject nearby negations, and never infer from mere category.
     for m in pattern.finditer(text):
         before=text[max(0,m.start()-38):m.start()]
-        if not NEGATIVE_EVIDENCE.search(before):return True
+        denied=kind!='heat' and re.match(r'\s*(?:\w+\s+)?(?:neni|nejsou)\b',text[m.end():])
+        if not NEGATIVE_EVIDENCE.search(before) and not denied:return True
     return False
 
 def plan(query,rows):
@@ -60,7 +68,7 @@ def plan(query,rows):
     if not (cats or brands or ids or use or f['max_price'] is not None or f['glasses']):
         # No known constraint: don't use unconstrained dense retrieval in this lab.
         blocked=True
-    return dict(corrected=corrected,corrections=changes,categories=cats,brands=brands,model_tokens=ids,price=f['max_price'],strict_price=f['strict_budget'],winter=winter,glasses=f['glasses'],use=use,blocked=bool(blocked),text=lexical or '*')
+    return dict(corrected=corrected,corrections=changes,categories=cats,brands=brands,model_tokens=ids,price=f['max_price'],strict_price=f['strict_budget'],winter=winter,glasses=f['glasses'],use=use,blocked=bool(blocked),text=lexical or '*',water=water_kind(s))
 
 def eligible(row,p):
     if p['blocked']:return False
@@ -73,7 +81,7 @@ def eligible(row,p):
     if p['glasses'] and not row.get('glasses'):return False
     tokens=set(re.findall(r'\b[a-z]+\d+[a-z0-9]*\b',d.norm(row['name'])))
     if not p['model_tokens'].issubset(tokens):return False
-    if p['use'] and not evidence(row,p['use']):return False
+    if p['use'] and not evidence(row,p['water'] if p['use']=='rain' else p['use']):return False
     return True
 
 def candidates(rows,p):

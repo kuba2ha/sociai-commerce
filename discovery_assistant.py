@@ -215,7 +215,16 @@ def assist(query,state=None,clear_vehicle=False,use_ai=False):
         if smart_search.enabled():result=smart_search.resolve(item_query,result,use_ai)
         else:
             if hybrid_preview.enabled():result=hybrid_preview.search(item_query,result)
-            if use_ai and local_advisor.enabled():result=local_advisor.enhance(item_query,result)
+            held=None
+            if local_advisor.enabled():
+                import requirement_guard
+                held=requirement_guard.hold(item_query,result)
+            if held is not None:result=held
+            elif use_ai and local_advisor.enabled():result=local_advisor.enhance(item_query,result)
+    if result.get('held'):
+        # Quote the customer's own spelling.
+        import requirement_guard
+        result=dict(result,clarification=requirement_guard.question(query) or result['clarification'])
     state['pending']='';state['item']=item_query[:200]
     items=result['results']
     if measured:

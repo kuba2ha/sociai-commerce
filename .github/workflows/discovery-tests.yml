@@ -2,6 +2,8 @@ name: Discovery regression
 on:
   push:
     branches: [preview/discovery]
+  pull_request:
+    branches: [preview/discovery]
   workflow_dispatch:
 permissions:
   contents: read
