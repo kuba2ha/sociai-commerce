@@ -1,6 +1,7 @@
 # Changelog
 
 ## Discovery presentation preview (branch preview/discovery)
+- 0.4.7: opt-in live Discovery compact AI query guidance, controlled suggestions using original query signals and explicit new-search confirmation; no unverified automatic recommendations. Actual HTTP regression tests with mocked model. Owner confirmed 259 tests in 0.4.6; CPU plan latency 2.84–4.46 s (one timeout).
 - 0.4.6: owner semantic lab revealed five ambient-flag test failures, wrong dense categories and Qwen selections taking 53–59 s (2/8). Isolate baseline test flags; add compact query planning and category-filtered dense diagnostic with latency/error reporting. No storefront changes or hard-constraint guarantees.
 - 0.4.5: separate full-sample dense retrieval experiment using existing BGE-M3 index and optional bounded Qwen selection, compare actual candidates with rules. No automatic customer recommendations or storefront changes; strict constraint validation and representative catalogue still required.
 - 0.4.4: opt-in isolated structured assortment with 24 fictional parameter fixtures, exact head/size/price/spec matching and local authorized JSONL replacement; no fitment or live claims. Owner confirmed 247 tests and offline 143-query outcomes from 0.4.3.
