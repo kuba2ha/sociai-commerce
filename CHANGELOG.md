@@ -5,7 +5,7 @@
 - Relevance order is BM25 over name, brand, model and description instead of price/ID; explicit price sort unchanged.
 - New opt-in retrieval lab: lexical, BGE-M3 dense and RRF hybrid, exact or temporary Typesense backend, versioned embedding cache, diagnostic candidates separate from confirmed matches, developer-labelled evaluation. Not wired into server or UI.
 - Measured on 600 synthetic products (41 developer queries): nDCG@10 lexical 0.52, dense 0.77, hybrid 0.77 (Typesense hybrid 0.74); dense p95 183 ms exact, 278 ms Typesense; 0 confirmed violations; dense returns neighbours for 3 of 4 out-of-scope queries. 70k lexical verifier: p95 257 -> 269 ms same-machine, load 11 -> 22 s, +60 MiB. No 70k vector indexing, no model downloads.
-- Local Windows: 359/359 tests (322 previous unmodified, 37 new), JavaScript syntax check and smoke benchmarks passed. CI not run (not pushed).
+- Local Windows: 363/363 tests (322 previous, 41 new). GitHub Actions run 49315579966 for implementation commit 94645e6 independently verified 363/363 on Ubuntu and Windows; JavaScript syntax and synthetic smoke benchmark passed. Live retrieval measurements predate the final certification and database-protection changes.
 
 ## Discovery Next 0.5.1 (branch dev/discovery-next-0.5.1, awaiting CTO review)
 - New isolated package `discovery_next/`: deterministic synthetic fixture generator, product/variant knowledge database with provenance, local importers (fixture, optional SOCIAI-Moto-Lab, optional public snapshot), typed QueryPlan, lexical baseline with strict product/variant verification, opt-in loopback read-only endpoint and benchmark. Legacy app, routes and preview unchanged. See DISCOVERY_NEXT.md for commands, measured results and limits.
