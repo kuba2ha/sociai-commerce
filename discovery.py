@@ -492,7 +492,14 @@ def search(query,category='',budget=None,stock=False,vehicle='',use_ai=False,sor
         if max_price is not None:reason.append('v rozpočtu')
         if f['homologation']:reason.append('homologace v popisu')
         out.append({**discovery_photos.decorate(r),'description':r['description'][:650],'reason':('Přibližná shoda názvu; ověřte model' if recovered else ', '.join(reason) or 'shoda názvu, kategorie nebo parametrů')})
-    result=answer(out,'Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.',mode,total)
+    message='Výsledky z prezentačního katalogu; demo ceny a sklad nejsou reálné nabídky.' if out else 'Žádná doložená shoda ve vzorku. Zkus změnit dotaz nebo filtr.'
+    # Explain a pure category/upper-price data gap without relaxing the limit.
+    # Do not suggest a higher budget when other requirements might be missing.
+    if not out and cats and max_price is not None and not (brands or f['words'] or real_only or stock or f['stock'] or f['winter'] or f['glasses'] or f['size'] or f['homologation'] or vehicle):
+        lowest=min((r['price'] for r in items if r['category'] in cats and r['price'] is not None and r['price']>=0),default=None)
+        if lowest is not None and (lowest>max_price or (f['strict_budget'] and lowest==max_price)):
+            message=f'V testovacím katalogu není položka této kategorie v zadaném rozpočtu. Nejnižší známá cena ve vzorku je {lowest:g} Kč (referenční nebo fiktivní cena, nikoli živá nabídka). Cenový limit jsme nezvýšili.'
+    result=answer(out,message,mode,total)
     if not out and not category and budget is None and not stock and not real_only and not vehicle:
         result['suggestions']=model_suggestions(corrected,items,prepared)
     return result
