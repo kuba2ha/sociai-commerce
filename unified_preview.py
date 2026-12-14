@@ -18,7 +18,6 @@ LABELS={
  "base":"Funkční prádlo","neck":"Nákrčník","intercom":"Interkom"
 }
 HELMETS={"modular","integral","open"}
-CLOTHING={"jacket","pants","gloves","boots"}
 # These are suggested search phrases, not assertions about a specific product.
 COLD={"gloves":"Zimní rukavice","base":"Termoprádlo","jacket":"Zimní bunda","pants":"Zimní kalhoty","boots":"Zimní boty","neck":"Teplý nákrčník"}
 RAIN={"jacket":"Bunda do deště","pants":"Kalhoty do deště","gloves":"Rukavice do deště","boots":"Boty do deště"}
@@ -61,7 +60,7 @@ def options(query,cats,planned_text):
             label="Jakou helmu mám hledat když nosím brýle"
         elif cold and not rain and cat in COLD:label=COLD[cat]
         elif rain and not cold and cat in RAIN:label=RAIN[cat]
-        elif cat=="base" and ("heat" in features or "ventilation" in features):
+        elif cat=="base" and ("heat" in features or "ventilation" in features or (re.search(r"\bkombinez\w*\b",original) and re.search(r"\b(?:lete|lep\w*)\b",original))):
             label="Pod kombinézou jsem úplně propocený" if re.search(r"\bkombinez\w*\b",original) else "Funkční prádlo"
         if label not in out:out.append(label)
     return out[:3]
