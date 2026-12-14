@@ -8,7 +8,7 @@ import local_advisor as advisor
 import smart_search as smart
 import unified_preview as unified
 
-Q="Co si vzít na ruce, aby mi za studeného rána nezábly prsty?"
+Q="Co si vzít na ruce při studeném větru?"
 class UnifiedPreviewTests(unittest.TestCase):
     def setUp(self):
         self.rows=tuple(advisor.public_rows())
@@ -78,3 +78,36 @@ class UnifiedPreviewTests(unittest.TestCase):
             self.assertFalse(second["results"])
             confirmed=request(second["options"][0]);self.assertTrue(confirmed["results"])
             model.assert_called_once()
+
+    def test_owner_needs_use_catalogue_evidence_without_model(self):
+        import moto_recovery as recovery
+        cases=[
+            ("V létě se mi lepí kombinéza na tělo","base",("heat","under_suit","not_winter")),
+            ("Co si vzít na ruce, aby mi za studeného rána nezábly prsty?","gloves",("winter",)),
+            ("V přilbě mě tlačí obroučky dioptrických brýlí",None,("glasses","glasses_text")),
+            ("Když jedu v lijáku, promoknou mi kalhoty","pants",("waterproof",)),
+        ]
+        with patch("semantic_search_lab.plan_query",side_effect=AssertionError("model not needed")) as model:
+            for q,cat,required in cases:
+                with self.subTest(q=q):
+                    r=assistant.assist(q,use_ai=True)
+                    self.assertEqual(r["engine"],"evidence_recovery",r)
+                    self.assertTrue(r["results"],r)
+                    self.assertTrue(all((x["category"]==cat if cat else x["category"] in d.HELMETS) and not x["cart_allowed"] and all(recovery.evidence(x,k) for k in required) for x in r["results"]))
+                    if cat=="pants":self.assertIn("fiktivní",r["message"])
+            for q in ["Chci komunikovat se spolujezdcem bez kabelu","Chci přilbu, která nebude hučet na dálnici."]:
+                with self.subTest(q=q):
+                    r=assistant.assist(q,use_ai=True)
+                    self.assertFalse(r["results"],r)
+                    self.assertTrue(r["question"],r)
+                    self.assertEqual(r["engine"],"need_clarify",r)
+            model.assert_not_called()
+    def test_new_recovery_rejects_unproven_properties(self):
+        import moto_recovery as recovery
+        baseline={"results":[]}
+        rows=[d.product("x","Letní kalhoty","Test","pants",1000,description="Voděodolná membrána"),
+              d.product("y","Moto kalhoty","Test","pants",2000,description="Bez nepromokavé membrány"),
+              d.product("z","Nepromokavé moto kalhoty","Test","pants",2500,description="Nepromokavá membrána")]
+        result=recovery.recover("Když jedu v lijáku, promoknou mi kalhoty",baseline,rows)
+        self.assertEqual([x["sku"] for x in result["results"]],["z"])
+        self.assertIsNone(recovery.recover("Když jedu v lijáku, promoknou mi kalhoty velikost XL",baseline,rows))
