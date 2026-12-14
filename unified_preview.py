@@ -47,10 +47,11 @@ def options(query,cats,planned_text):
     allowed=HELMETS if topic=="helmet" else {topic} if topic in LABELS else set(LABELS)
     cats=[c for c in cats if c in allowed]
     original=d.norm(query)
-    combined=original+" "+d.norm(planned_text)
-    features=planner.analyze(combined)["features"]
-    rain=bool(re.search(r"\b(?:promok\w*|zmok\w*|lijak\w*|dest\w*|prsi|nepromok\w*)\b",combined))
-    cold="warmth" in features or bool(re.search(r"\b(?:studen\w*|chlad\w*|zabl\w*|nezabl\w*)\b",combined))
+    # An LLM rewrite can drop or invent a requirement. Use original text for
+    # feature labels; the model contributes category proposals only.
+    features=planner.analyze(original)["features"]
+    rain=bool(re.search(r"\b(?:promok\w*|zmok\w*|lijak\w*|dest\w*|prsi|nepromok\w*)\b",original))
+    cold="warmth" in features or bool(re.search(r"\b(?:studen\w*|chlad\w*|zabl\w*|nezabl\w*)\b",original))
     glasses="glasses" in features
     out=[]
     for cat in cats:
@@ -82,6 +83,9 @@ def resolve(query,baseline,use_ai=False):
     if not choices:
         return dict(baseline,ai_available=False,ai_status="abstained",engine="unified_clarify",ai_ms=elapsed,
             clarification="Upřesněte prosím typ zboží a požadované vlastnosti.")
+    advice="AI navrhla nové hledání, nikoli ověřenou shodu. Kliknutím začnete nový dotaz; původní podmínky se nepřenášejí. Můžete také upravit původní dotaz."
+    features=planner.analyze(query)["features"]
+    if "noise" in features:advice+=" Hlučnost konkrétní přilby tím není ověřená."
+    if "wide_fit" in features:advice+=" Skutečné padnutí ani pohodlí tím nejsou ověřené."
     return dict(baseline,ai_available=False,ai_status="suggestions",engine="unified_clarify",ai_ms=elapsed,
-        suggestions=choices,clarification="Chcete zkusit některé z těchto hledání?",
-        advice="AI navrhla nové hledání, nikoli ověřenou shodu. Kliknutím začnete nový dotaz; původní podmínky se nepřenášejí. Můžete také upravit původní dotaz.")
+        suggestions=choices,clarification="Chcete zkusit některé z těchto hledání?",advice=advice)
