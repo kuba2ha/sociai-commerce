@@ -16,6 +16,7 @@ class UnifiedPreviewTests(unittest.TestCase):
             manager.start();self.addCleanup(manager.stop)
     def test_original_need_and_controlled_options(self):
         self.assertEqual(unified.options(Q,["gloves"],"rukavice"),["Zimní rukavice"])
+        self.assertEqual(unified.options("V létě se mi lepí kombinéza na tělo",["base"],"zimní termoprádlo"),["Pod kombinézou jsem úplně propocený"])
         self.assertEqual(unified.options("V létě se mi lepí kombinéza na tělo",["base"],"prádlo"),["Pod kombinézou jsem úplně propocený"])
         self.assertEqual(unified.options("Chci přilbu která nebude hučet na dálnici",["boots"],"boty"),[])
         self.assertEqual(unified.options("Chci rukavice na výlet",["jacket","gloves"],"rukavice"),["Rukavice"])
