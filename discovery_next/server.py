@@ -156,19 +156,17 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.limiter.allow((tenant.id, client), tenant.rate, tenant.burst):
             return self.reply({"error": "Příliš mnoho dotazů. Zkuste to za chvíli."}, 429, (("Retry-After", "5"),))
         tenant.reload()
-        service = tenant.service
+        # One immutable generation for the whole request: answer, cache key and completer agree.
+        generation = tenant.current
+        service = generation.service
         params = urllib.parse.parse_qs(url.query, max_num_fields=40)
         if url.path == "/next/v1/status":
             return self.reply({"version": VERSION, "api": "v1", "tenant": tenant.id,
                                "dataset": service.index.dataset, "products": len(service.index.products),
-                               "generation": tenant.generation, "read_only": True})
+                               "generation": generation.number, "read_only": True})
         if url.path == "/next/v1/suggest":
             text = tenancy.clean_query(params.get("q", [""])[0])
-            completer = self.server.completers.get((tenant.id, tenant.generation))
-            if completer is None:
-                completer = complete.Completer(service)
-                self.server.completers = {(tenant.id, tenant.generation): completer}
-            return self.reply(completer.suggest(text))
+            return self.reply(generation.completer(complete.Completer).suggest(text))
         if url.path != "/next/v1/search":
             return self.reply({"error": "Nenalezeno"}, 404)
         query = tenancy.clean_query(params.get("q", [""])[0])
@@ -180,7 +178,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Příliš mnoho vypuštěných podmínek.")
         choose = params.get("choose", [""])[0]
         filters = {key: params[key][0] for key in FILTERS if key in params}
-        key = (tenant.id, tenant.generation, query, limit, offset, choose, tuple(drop), tuple(sorted(filters.items())))
+        key = (tenant.id, generation.number, query, limit, offset, choose, tuple(drop),
+               tuple(sorted(filters.items())))
         body = self.server.cache.get(key)
         if body is None and self.server.pool is not None and tenant is self.server.local:
             body = self.server.pool.submit(_work, query, int(limit), choose, tuple(drop), filters,
@@ -225,6 +224,7 @@ def _start_worker(db):
     """Each worker process holds its own read-only index (rules only)."""
     global _WORKER
     _WORKER = adaptive.Adaptive(Index.open(db))
+    tenancy.settle_memory()
 
 
 def _work(query, limit, choose, drop, filters, offset):
@@ -244,11 +244,13 @@ class Server(ThreadingHTTPServer):
 
 
 class Local:
-    """The single tenant of a server started with --db: no key, local origins only."""
-    id, generation, rate, burst = "local", 1, 50.0, 200
+    """Explicit loopback development mode (--db without --tenants): one tenant, no key,
+    local origins only. A tenants file can never produce a keyless tenant."""
+    id, rate, burst = "local", 50.0, 200
 
     def __init__(self, service):
-        self.service = service
+        self.current = tenancy.Generation(1, service)
+        self.service, self.generation = service, 1
 
     def reload(self):
         return False
@@ -266,7 +268,6 @@ def make_server(index, port=PORT, service=None, diagnostics=False, brand=None, t
     server.limiter = tenancy.RateLimiter()
     server.cache = tenancy.ResponseCache(cache_size)
     server.metrics = tenancy.Metrics() if metrics else None
-    server.completers = {}
     server.pool = None
     return server
 
@@ -282,7 +283,7 @@ def main(argv=None):
     parser.add_argument("--brand", type=Path, default=demo.BRAND, help="brand settings JSON for --demo")
     parser.add_argument("--tenants", type=Path, help="tenants.json: per-shop databases, keys and limits (v1)")
     parser.add_argument("--metrics", action="store_true", help="counts and latency on /next/v1/metrics")
-    parser.add_argument("--cache", type=int, default=2048, help="answers kept in memory (0 = off)")
+    parser.add_argument("--cache", type=int, default=2048, help="answers kept in memory (0 = off, max 100000)")
     parser.add_argument("--local-rate", type=float, default=Local.rate,
                         help="requests per second for the local tenant (all loopback clients share it)")
     parser.add_argument("--workers", type=int, default=0,
@@ -293,6 +294,9 @@ def main(argv=None):
         return 2
     if not args.db.is_file():
         print(f"Databáze nenalezena: {args.db}. Nejdřív spusťte generátor a import (DISCOVERY_NEXT.md).")
+        return 2
+    if not 0 <= args.cache <= 100000:
+        print("--cache musí být 0–100000 odpovědí.")
         return 2
     brand = None
     if args.demo:
@@ -319,6 +323,7 @@ def main(argv=None):
         except (OSError, ValueError, KeyError) as error:
             print(f"Konfiguraci klientů nelze načíst: {error}")
             return 2
+    tenancy.settle_memory()
     server = make_server(index, args.port, service, args.diagnostics, brand, tenants, args.metrics, args.cache)
     if server.local is not None:
         if not 1 <= args.local_rate <= 100000:

@@ -1,6 +1,16 @@
 # Changelog
 
-## Discovery Next 0.6.0 — language, catalogue import, API v1, premium widget (branch dev/discovery-next-0.5.4, uncommitted, awaiting CTO review)
+## Discovery Next 0.6.1 — performance engine (branch dev/discovery-next-0.6.1, committed and pushed for independent CTO review; not merged)
+- Index.search screens candidates with precomputed sets and fact groups (one representative check_product() verdict per group of equal inputs), exact fitment index, precomputed variant rows checked on one variant; verify() runs only for shown products and any disagreement answers with the unchanged 0.6.0 full scan (`search_reference`). No top-K cutoff; counts, facets, paging, notices and excluded_by (incl. key order) identical.
+- Parity: 0 differences in 36,000 generated comparisons (30 catalogues, mixed unknowns, filters, sorts, pages) and 1,068 on 70k; 0 fallbacks.
+- BM25 word shares cached (bit-identical scores, bounded to 1M pairs). `gc.freeze()` after index load removes ~1 s full-GC pauses.
+- 70k, 10 concurrent, full HTTP, cache off, 1 process, AC power: p95 223 / 211 ms (0.6.0 same pairs: 1,052 / 1,067 ms), 60–64 rps vs 17.6, 0 errors. One intermediate run missed the target (649 ms) during a machine throughput dip; reported. 25 users p95 463 ms; 50/100 not met (985 / 1,881 ms). Cost: RAM 588 → 775 MB, start 8–11 → 13–15 s.
+- Gender (CTO decision): explicit gender matches exactly; unisex no longer confirmed for pánské/dámské; negation unchanged. One existing assertion updated (documented). Holdout violations 20 → 0 (holdout previously inspected).
+- Tenants: one immutable Generation per request (answer, cache key, completer), key required for configured tenants, bounded rate/burst/origins/tenants/cache, bounded metric labels.
+- Cache on (separate runs, same workload): 10 users p50/p95/p99 4.3/15.0/29.4 ms (0.6.0: 9.3/18.7/23.7 ms).
+- Tests 488/488 (468 existing + 20 new); JS syntax OK; Edge browser check 326/326. Report: research/REPORT_0.6.1.md.
+
+## Discovery Next 0.6.0 — language, catalogue import, API v1, premium widget (branch dev/discovery-next-0.6.0, commit 014c9fa, draft PR #8; not merged)
 - Language: Czech/Slovak normalisation for parsing only, number words, purchase intents (intercom with rider count, anti-fog = Pinlock in the box, weather without garment asks), foreign currency is asked, never converted. Unread words still abstain.
 - Fitment: exact make + model + year range (+ axle) from catalogue rows only; missing year/axle is asked; no inference. Demo fitment table is synthetic and labelled.
 - Data: schema 3 (EAN/MPN per variant, availability, images, content hash, fitment). Incremental import with snapshot delete guard; Heureka XML (DOCTYPE refused, HTML sanitised) and MotoVšem BSADMIN CZ/SK xlsx adapters. Synthetic and actual data stay separate.

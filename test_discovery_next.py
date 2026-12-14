@@ -160,7 +160,10 @@ class DiscoveryNextCzechTests(unittest.TestCase):
         for query in ("výklopná helma", "vyklapěcí přilbu", "chci modulární helmu"):
             self.assertEqual(self.ids(query), ["H2"], query)
         self.assertEqual(self.ids("helma ne integrální"), ["H2"])
-        self.assertEqual(self.ids("dámská bunda"), ["J2", "J3"])
+        # Intentional 0.6.1 gender policy (CTO): exact gender only. Up to 0.6.0 this was
+        # ["J2", "J3"]: the unisex J3 was confirmed for "dámská". Now it is excluded, not unknown.
+        self.assertEqual(self.ids("dámská bunda"), ["J2"])
+        self.assertNotIn("J3", self.ids("dámská bunda", "unconfirmed"))
 
     def test_plan_is_typed_and_versioned(self):
         plan = self.index.search("černá bunda pod 3000 skladem XL")["plan"]

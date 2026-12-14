@@ -8,6 +8,7 @@ are ordered by product id.
 import heapq
 import math
 import re
+import threading
 
 import discovery as d
 from . import queryplan, textnorm
@@ -15,6 +16,8 @@ from . import queryplan, textnorm
 VERSION = "bm25-v1"
 K1, B = 1.2, 0.75
 RRF_K = 60
+# Cached shares, counted as (word, product) pairs; about 100 bytes each at most.
+CONTRIBUTION_PAIRS = 1_000_000
 FIELDS = (("name", 3), ("name_alt", 3), ("brand", 2), ("model", 2), ("description", 1))
 # A negator is not something to look for.
 STOP = queryplan.FILLER | queryplan.UNRESOLVED_NEGATION
@@ -68,18 +71,56 @@ class BM25:
             for token, count in counts.items():
                 self.postings.setdefault(token, {})[p["id"]] = count
         self.average = sum(self.lengths.values()) / len(self.lengths) if self.lengths else 0.0
+        self._contributions, self._cached_pairs, self._lock = {}, 0, threading.Lock()
+
+    def contributions(self, word):
+        """{product id: this word's share of the score}; the index never changes, so it is kept."""
+        found = self._contributions.get(word)
+        if found is None:
+            postings, total = self.postings.get(word, {}), len(self.lengths)
+            idf = math.log(1 + (total - len(postings) + 0.5) / (len(postings) + 0.5))
+            found = {}
+            for pid, count in postings.items():
+                norm = count + K1 * (1 - B + B * self.lengths[pid] / self.average)
+                found[pid] = idf * count * (K1 + 1) / norm
+            with self._lock:
+                if self._cached_pairs + len(found) > CONTRIBUTION_PAIRS:
+                    self._contributions, self._cached_pairs = {}, 0  # Bounded memory; rebuilt on demand.
+                if len(found) <= CONTRIBUTION_PAIRS and word not in self._contributions:
+                    self._contributions[word] = found
+                    self._cached_pairs += len(found)
+        return found
+
+    def ranked(self, word):
+        """{product id: -round(share, 6)}, the relevance key of a one-word query; kept like the shares."""
+        key = ("ranked", word)
+        found = self._contributions.get(key)
+        if found is None:
+            found = {pid: -round(value, 6) for pid, value in self.contributions(word).items()}
+            with self._lock:
+                if self._cached_pairs + len(found) > CONTRIBUTION_PAIRS:
+                    self._contributions, self._cached_pairs = {}, 0
+                if len(found) <= CONTRIBUTION_PAIRS and key not in self._contributions:
+                    self._contributions[key] = found
+                    self._cached_pairs += len(found)
+        return found
 
     def scores(self, words, among=None):
-        """{product id: score} for products holding a word, optionally only among given ids."""
-        out, total = {}, len(self.lengths)
+        """{product id: score} for products holding a word, optionally only among given ids.
+
+        Each share is the same expression in the same word order as before 0.6.1, so the sums
+        are bit-identical; ids outside `among` may be included and are never read."""
+        out = {}
         for word in words:
-            found = self.postings.get(word, {})
-            idf = math.log(1 + (total - len(found) + 0.5) / (len(found) + 0.5))
+            found = self.contributions(word)
+            if not out:
+                out = dict(found) if among is None or len(among) >= len(found) else {
+                    pid: found[pid] for pid in among if pid in found}
+                continue
             matches = found.items() if among is None or len(among) >= len(found) else (
                 (pid, found[pid]) for pid in among if pid in found)
-            for pid, count in matches:
-                norm = count + K1 * (1 - B + B * self.lengths[pid] / self.average)
-                out[pid] = out.get(pid, 0.0) + idf * count * (K1 + 1) / norm
+            for pid, value in matches:
+                out[pid] = out.get(pid, 0.0) + value
         return out
 
     def top(self, words, depth):
