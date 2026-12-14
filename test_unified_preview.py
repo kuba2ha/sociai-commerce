@@ -111,3 +111,12 @@ class UnifiedPreviewTests(unittest.TestCase):
         result=recovery.recover("Když jedu v lijáku, promoknou mi kalhoty",baseline,rows)
         self.assertEqual([x["sku"] for x in result["results"]],["z"])
         self.assertIsNone(recovery.recover("Když jedu v lijáku, promoknou mi kalhoty velikost XL",baseline,rows))
+
+    def test_local_status_distinguishes_cloud_flag(self):
+        with patch("ai_search.configured",return_value=False):
+            status=d.status()
+            self.assertFalse(status["ai_configured"])
+            self.assertFalse(status["openai_configured"])
+            self.assertTrue(status["local_advisor_enabled"])
+            self.assertTrue(status["unified_preview_enabled"])
+            self.assertFalse(status["hybrid_preview_enabled"])
