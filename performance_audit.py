@@ -80,7 +80,7 @@ def measure(case,mode,*,second_pass=True,scorer=score):
         finally:
             event["ms"]=round((time.perf_counter()-start)*1000,1)
             calls.append(event)
-    flags={"SOCIAI_HYBRID_PREVIEW":"0" if mode=="rules" else "1","SOCIAI_AI_ADVISOR":"1" if mode in ("llm","smart") else "0","SOCIAI_SMART_ROUTING":"1" if mode=="smart" else "0"}
+    flags={"SOCIAI_UNIFIED_PREVIEW":"0","SOCIAI_HYBRID_PREVIEW":"0" if mode=="rules" else "1","SOCIAI_AI_ADVISOR":"1" if mode in ("llm","smart") else "0","SOCIAI_SMART_ROUTING":"1" if mode=="smart" else "0"}
     with patch.dict(os.environ,flags),patch("hybrid_lab.request",side_effect=observed):
         start=time.perf_counter()
         first=assistant.assist(q)
