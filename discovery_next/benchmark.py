@@ -17,7 +17,7 @@ import tracemalloc
 from contextlib import closing
 from pathlib import Path
 
-from . import DATA, VERSION
+from . import DATA, VERSION, knowledge
 from .search import Index
 
 SEED = 20261214
@@ -203,7 +203,7 @@ def main(argv=None):
         parser.error("--queries must be positive")
     # Datasets are reported separately and never averaged together.
     report = {"synthetic": [], "actual_reference": [], "missing": []}
-    for path in args.db or [DATA / "synthetic.sqlite3"]:
+    for path in args.db or [knowledge.default_db("synthetic")]:
         if not path.is_file():
             report["missing"].append(path.name)
             continue
