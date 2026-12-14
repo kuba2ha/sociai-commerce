@@ -1,5 +1,14 @@
 # Changelog
 
+## Discovery Next 0.6.0 — language, catalogue import, API v1, premium widget (branch dev/discovery-next-0.5.4, uncommitted, awaiting CTO review)
+- Language: Czech/Slovak normalisation for parsing only, number words, purchase intents (intercom with rider count, anti-fog = Pinlock in the box, weather without garment asks), foreign currency is asked, never converted. Unread words still abstain.
+- Fitment: exact make + model + year range (+ axle) from catalogue rows only; missing year/axle is asked; no inference. Demo fitment table is synthetic and labelled.
+- Data: schema 3 (EAN/MPN per variant, availability, images, content hash, fitment). Incremental import with snapshot delete guard; Heureka XML (DOCTYPE refused, HTML sanitised) and MotoVšem BSADMIN CZ/SK xlsx adapters. Synthetic and actual data stay separate.
+- API: `/next/v1/search|suggest|status|metrics` with tenants (hashed keys, origins, CORS), rate limit 429, response cache, bounded input, metrics without query text, hot reload, optional worker processes. Loopback only; no public deployment.
+- Widget: understood-intent line, "Splňuje" reasons, comparison of up to 3 products (catalogue facts only), "Načíst další", natural questions with answer buttons; internal wording removed.
+- Evaluation: frozen holdout (144 queries, sha256 fb1bb3dd…), dev set 178, independent truth from SQLite; blind seller A/B sheet (`discovery_next.blind`); Windows load test with process RAM/CPU.
+- Test changes disclosed in research/REPORT_0.6.0.md (two semantic test inputs replaced because their sentences are now read by rules; `adaptive_eval` scores a rules-confirmed "suggest" case as resolved).
+
 ## Discovery Next 0.5.4 — professional search widget, local sandbox (branch dev/discovery-next-0.5.4, awaiting CTO review)
 - Constraint safety: suggestions are no longer rebuilt query text. A follow-up sends the original query plus `choose` (confirmed type) and, only with explicit consent, `drop` (named unread words or a removable condition). Negations, exclusions, price and size forms, identifiers, vehicle and certification stay enforced; options with no verified result are not offered.
 - Low cosine similarity no longer turns a correctly parsed, verified need into a question. Two existing tests that asserted the previous behaviour were updated (cosine veto, rebuilt query text).

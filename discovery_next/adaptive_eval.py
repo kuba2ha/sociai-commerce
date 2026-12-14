@@ -68,6 +68,11 @@ def score(service, truth, cases):
         if expected == "suggest":
             offered = [adaptive.members(o["choose"]) for o in public["suggestions"]]
             row["status_ok"] = row["status_ok"] and any(set(c) & set(spec) for c in offered)
+            # 0.6.0: the rules may now read the need themselves. That counts only when every
+            # shown product is of the expected type; anything else stays a false confirmation.
+            shown = {service.products[r["id"]]["category"] for r in public["results"]}
+            row["resolved_by_rules"] = public["status"] == "confirmed" and bool(shown) and shown <= set(spec)
+            row["status_ok"] = row["status_ok"] or row["resolved_by_rules"]
         if expected == "confirmed":
             wrong = sum(not meets(truth, r["id"], r["variant"], spec) for r in public["results"])
             wanted = relevant(truth, spec)
@@ -94,7 +99,9 @@ def summarize(rows):
         "queries": len(rows),
         "response_correct": f"{sum(r['status_ok'] for r in rows)}/{len(rows)}",
         "confirmation_coverage": f"{sum(r['status'] == 'confirmed' for r in expected)}/{len(expected)}",
-        "false_confirmations": f"{sum(r['status'] == 'confirmed' for r in other)}/{len(other)}",
+        "false_confirmations": f"{sum(r['status'] == 'confirmed' and not r.get('resolved_by_rules') for r in other)}"
+                               f"/{len(other)}",
+        "suggest_resolved_by_rules": sum(bool(r.get("resolved_by_rules")) for r in rows),
         "missed_matches": f"{sum(r['status'] != 'confirmed' for r in expected)}/{len(expected)}",
         "hard_constraint_violations": sum(r.get("violations", 0) for r in rows),
         "shown_products": sum(r["shown"] for r in rows),

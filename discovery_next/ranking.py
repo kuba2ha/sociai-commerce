@@ -10,17 +10,29 @@ import math
 import re
 
 import discovery as d
-from . import queryplan
+from . import queryplan, textnorm
 
 VERSION = "bm25-v1"
 K1, B = 1.2, 0.75
 RRF_K = 60
-FIELDS = (("name", 3), ("brand", 2), ("model", 2), ("description", 1))
+FIELDS = (("name", 3), ("name_alt", 3), ("brand", 2), ("model", 2), ("description", 1))
 # A negator is not something to look for.
 STOP = queryplan.FILLER | queryplan.UNRESOLVED_NEGATION
 
 
+_STEMS = {}
+
+
 def stem(word):
+    found = _STEMS.get(word)
+    if found is None:
+        found = _stem(word)
+        if len(_STEMS) < 500000:
+            _STEMS[word] = found
+    return found
+
+
+def _stem(word):
     if len(word) >= 4 and word.isalpha():
         cut = word.rstrip("aeiouy")
         if len(cut) >= 3:
@@ -29,14 +41,14 @@ def stem(word):
 
 
 def tokens(text):
-    return [stem(w) for w in re.findall(r"[a-z0-9]+", d.norm(text))]
+    return [stem(w) for w in re.findall(r"[a-z0-9]+", textnorm.norm(text))]
 
 
 def search_words(plan):
     """Words worth searching for. Bare numbers are prices or sizes; an excluded
     value ("ne černé") must not pull exactly those products to the top."""
-    excluded = {w for r in plan.requirements if r.negated for w in re.findall(r"[a-z0-9]+", d.norm(r.text))}
-    words = re.findall(r"[a-z0-9]+", d.norm(plan.query))
+    excluded = {w for r in plan.requirements if r.negated for w in re.findall(r"[a-z0-9]+", textnorm.norm(r.text))}
+    words = re.findall(r"[a-z0-9]+", plan.text or textnorm.norm(plan.query))
     return tuple(dict.fromkeys(w for w in words if w not in STOP and w not in excluded and not w.isdigit()))
 
 

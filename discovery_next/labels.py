@@ -58,7 +58,19 @@ def requirement(r, brands=None):
     if kind in ("certification", "certification_min"):
         return ("certifikace alespoň " if kind == "certification_min" else "certifikace ") + str(value).upper()
     if kind == "fitment":
-        return "vozidlo " + str(value).upper()
+        if isinstance(value, tuple):
+            make, model, year, position = value
+            side = {"front": " (vpředu)", "rear": " (vzadu)"}.get(position, "")
+            return "pro " + " ".join(str(v) for v in (make, model, year) if v) + side
+        return "pro vozidlo " + str(value)
+    if kind == "riders_min":
+        return "spojení jezdce a spolujezdce" if value == 2 else f"spojení alespoň {value} jezdců"
+    if kind == "riders_unknown":
+        return "spojení více jezdců"
+    if kind == "anti_fog":
+        return "proti mlžení (Pinlock v balení)"
+    if kind == "currency":
+        return "cena v cizí měně"
     return ("ne " if r.negated or value is False else "") + FLAG.get(kind, kind)
 
 
@@ -85,13 +97,34 @@ def facts(product):
     for key, table, label in (("gender", GENDER, "Určení"), ("season", SEASON, "Sezona")):
         if known.get(key) in table:
             add(label, table[known[key]])
+    if type(known.get("riders_max")) is int:
+        add("Spojení jezdců", f"až {known['riders_max']}")
     for key in ("insulated", "heated", "breathable", "mesh", "mesh_network", "pinlock_ready",
                 "pinlock_included", "sun_visor", "glasses_ready", "bluetooth"):
         if isinstance(known.get(key), bool):
             text = FLAG[key]
             add(text[0].upper() + text[1:], "ano" if known[key] else "ne")
+    fitment = product.get("fitment") or []
+    if fitment:
+        add("Kompatibilita dle katalogu", "; ".join(
+            f"{f['make']} {f['model']} {f['year_from']}–{f['year_to']}"
+            + ("" if f["variant"] in ("*", "") else f" ({f['variant']})")
+            + {"front": ", vpředu", "rear": ", vzadu"}.get(f["position"], "") for f in fitment[:3])
+            + (" …" if len(fitment) > 3 else ""))
     certification = known.get("certification")
     if certification:
         add("Certifikace dle katalogu", ", ".join(certification) if isinstance(certification, list)
             else str(certification))
     return out
+
+
+def why(checks, plan, brands=None):
+    """Plain reasons a product is shown: each stated requirement it was verified against."""
+    met = {c["requirement"] for c in checks if c["status"] == "satisfied"}
+    out = []
+    for r in plan.requirements:
+        if r.kind in ("unread", "negation", "relation", "currency", "riders_unknown"):
+            continue
+        if r.label() in met:
+            out.append(requirement(r, brands))
+    return list(dict.fromkeys(out))

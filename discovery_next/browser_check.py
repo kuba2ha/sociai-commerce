@@ -9,6 +9,7 @@ its own loopback server; nothing leaves the computer.
 """
 import argparse
 import json
+import re
 import sys
 import threading
 import time
@@ -18,6 +19,9 @@ from . import DATA, adaptive, demo, knowledge, server
 from .search import Index
 
 SHOTS = DATA / "screenshots"
+# Search calls of both the versioned API and the older route.
+SEARCH = re.compile(r"/next/(?:v1/)?search\?")
+BUNDA = re.compile(r"/next/(?:v1/)?search\?.*q=bunda")
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844), "narrow": (320, 700)}
 QUERIES = ("rukavice", "nepromokavá bunda do 4000", "mrznou mi prsty", "černé rukavice velikost L",
            "helma skladem", "výklopná helma s Pinlockem", "bunda", "SYN-000005")
@@ -105,7 +109,7 @@ class Check:
         box = self.page.get_by_role("combobox", name="Hledat ve výbavě")
         box.fill(query)
         started = time.perf_counter()
-        with self.page.expect_response(lambda r: "/next/search" in r.url):
+        with self.page.expect_response(lambda r: SEARCH.search(r.url)):
             box.press("Enter")
         self.page.locator(".view:not([aria-busy])").wait_for()
         return (time.perf_counter() - started) * 1000
@@ -147,7 +151,7 @@ def scenarios(c, semantic_on, searches):
     box.press("ArrowDown")
     box.press("Enter")
     page.locator("dialog.detail[open]").wait_for()
-    c.that("přesný kód otevře detail", "SYN-000005" in page.locator("dialog.detail").inner_text())
+    c.that("přesný kód otevře detail", "SYN-000005" in page.locator("dialog.detail[open]").inner_text())
     c.shot("03-detail")
     c.audit("detail")
     page.keyboard.press("Escape")
@@ -179,12 +183,12 @@ def scenarios(c, semantic_on, searches):
     if mobile:
         page.keyboard.press("Escape")
         c.that("Escape zavře filtry a vrátí fokus", c.focus_on("open-filters"), c.focused())
-    with page.expect_response(lambda r: "/next/search" in r.url):
+    with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Zrušit podmínku do 4 000 Kč").click()
     page.locator(".chip.removed").wait_for()
     c.that("zrušená podmínka je vidět", "do 4 000 Kč" in page.locator(".chip.removed").inner_text())
     c.shot("06-zrusena-podminka")
-    with page.expect_response(lambda r: "/next/search" in r.url):
+    with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Vrátit podmínku do 4 000 Kč").click()
     page.locator(".chip.removed").wait_for(state="detached")
     c.that("podmínku lze vrátit", page.get_by_role("button", name="Zrušit podmínku do 4 000 Kč").count() == 1)
@@ -204,7 +208,7 @@ def scenarios(c, semantic_on, searches):
            and (not mobile or page.locator(".open-filters").is_visible()))
     c.shot("05b-filtr-bez-shody")
     c.audit("filtr bez shody")
-    with page.expect_response(lambda r: "/next/search" in r.url):
+    with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Zrušit podmínku do 1 Kč").click()
     page.locator(".grid").wait_for()
     # Natural language need, then a clarification and its real follow-up.
@@ -235,10 +239,12 @@ def scenarios(c, semantic_on, searches):
     notes = page.locator(".notices").inner_text()
     c.that("uvolnění je viditelné", "tichá" in notes and page.locator(".chip.removed").count() == 1, notes)
 
-    c.search("povídat si se spolujezdcem do 3000")
+    # The semantic step only proposes a type; the customer must agree to drop the unread words.
+    c.search("něco na telefonování za jízdy do 3000")
     if semantic_on:
         answer = page.locator(".answer").first
-        c.that("sémantika se jen ptá", page.locator(".card").count() == 0 and "Bez ověření" in answer.inner_text(),
+        c.that("sémantika se jen ptá", page.locator(".card").count() == 0 and "Ukážeme" in answer.inner_text()
+               and "Bez ověření" not in page.locator(".view").inner_text(),
                page.locator(".view").inner_text()[:200])
         c.shot("10-semanticka-otazka")
         with page.expect_response(lambda r: "choose=" in r.url):
@@ -264,13 +270,20 @@ def scenarios(c, semantic_on, searches):
     c.that("dotaz se nevykreslí jako HTML", page.evaluate("() => window.__x === undefined")
            and page.locator(".view img").count() == 0)
 
-    # Missing data is shown as missing.
+    intents(c)
+
+    # Missing data is shown as missing; progressive loading appends the next page.
     c.search("bunda")
-    more = page.get_by_role("button", name="Zobrazit další")
+    more = page.get_by_role("button", name="Načíst další")
     if more.count():
-        with page.expect_response(lambda r: "limit=50" in r.url):
+        first = page.locator(".grid .card").count()
+        with page.expect_response(lambda r: "offset=24" in r.url):
             more.click()
         page.locator(".view:not([aria-busy])").wait_for()
+        c.that("načíst další připojí další stránku", page.locator(".grid .card").count() > first,
+               str(page.locator(".grid .card").count()))
+        c.that("fokus na prvním novém výrobku", c.focused().startswith("product-"), c.focused())
+        c.shot("21-nacteno-dalsi")
     text = page.locator(".grid").inner_text()
     c.that("chybějící sklad je přiznaný", "Dostupnost neuvedena" in text)
     with page.expect_response(lambda r: "sort=price_asc" in r.url):
@@ -281,23 +294,84 @@ def scenarios(c, semantic_on, searches):
     c.that("řazení od nejlevnějších", prices == sorted(prices), str(prices[:6]))
 
 
+def intents(c):
+    """0.6.0: described needs, comparison, compatibility and natural questions."""
+    page = c.page
+    c.search("Chci si povídat se spolujezdcem")
+    understood = page.locator(".understood")
+    c.that("záměr přeložený do češtiny", understood.count() == 1 and
+           "interkom pro komunikaci mezi jezdcem a spolujezdcem" in understood.inner_text(),
+           page.locator(".view").inner_text()[:160])
+    c.that("bez interních formulací", "Bez ověření" not in page.locator(".view").inner_text()
+           and "riders" not in page.locator(".view").inner_text())
+    c.that("proč výrobek odpovídá", page.locator(".why-line").count() > 0
+           and "spolujezdce" in page.locator(".why-line").first.inner_text())
+    c.shot("15-zamer-interkom")
+    c.audit("záměr")
+    toggles = page.locator(".compare-toggle")
+    toggles.nth(0).click()
+    toggles.nth(1).click()
+    bar = page.locator(".compare-bar")
+    c.that("lišta porovnání", bar.is_visible() and "2 z 3" in bar.inner_text())
+    page.get_by_role("button", name="Porovnat", exact=True).click()
+    page.locator("dialog.compare-dialog[open]").wait_for()
+    table = page.locator("dialog.compare-dialog table")
+    c.that("porovnání ukazuje parametry z katalogu", table.locator("th[scope=col]").count() == 2
+           and "Spojení jezdců" in table.inner_text(), table.inner_text()[:200])
+    c.shot("16-porovnani")
+    c.audit("porovnání")
+    page.keyboard.press("Escape")
+    c.that("Escape zavře porovnání", page.locator("dialog.compare-dialog[open]").count() == 0)
+    page.get_by_role("button", name="Zrušit výběr").click()
+    c.that("výběr k porovnání lze zrušit", not page.locator(".compare-bar").is_visible())
+
+    c.search("Potřebuji helmu, ve které se mi nebude mlžit plexi.")
+    c.that("mlžení = Pinlock v balení", len(c.names()) > 0 and "Pinlock v balení" in
+           page.locator(".why-line").first.inner_text(), page.locator(".view").inner_text()[:200])
+    c.search("Mám BMW R 1250 GS a hledám kompatibilní kufry.")
+    c.that("kompatibilita: ptáme se na ročník", page.locator(".card").count() == 0
+           and "Z jakého roku" in page.locator(".question").inner_text())
+    c.shot("17-kompatibilita-dotaz")
+    c.search("kufry na BMW R 1250 GS 2021")
+    notes = page.locator(".notices").inner_text()
+    c.that("ověřená kompatibilita s označením dema", len(c.names()) > 0 and "ověřena" in notes and "smyšlená" in notes,
+           notes[:200])
+    c.shot("18-kompatibilita-overena")
+    c.search("chci mluvit s kamarády na motorce")
+    c.that("ptáme se na počet jezdců", "Kolik vás pojede" in page.locator(".question").inner_text())
+    c.shot("19-pocet-jezdcu")
+    with page.expect_response(lambda r: SEARCH.search(r.url) and "jezdci" in r.url):
+        page.get_by_role("button", name=re.compile("Celkem 4 jezdci")).click()
+    page.locator(".grid").wait_for()
+    c.that("po odpovědi interkomy pro 4 jezdce", "4 jezdců" in page.locator(".chips").inner_text(),
+           page.locator(".chips").inner_text())
+    c.search("Jezdím každý den do práce i v dešti.")
+    c.that("déšť bez typu: otázka na oděv", page.locator(".card").count() == 0
+           and "bundu" in page.locator(".question").inner_text())
+    c.shot("20-dest")
+    c.audit("déšť")
+    c.search("helma do 150 eur")
+    c.that("cizí měna se nepřevádí", page.locator(".card").count() == 0
+           and "korunách" in page.locator(".question").inner_text())
+
+
 def failures_and_races(c, searches):
     page = c.page
-    page.route("**/next/search*", lambda route: route.abort())
+    page.route(SEARCH, lambda route: route.abort())
     c.page.get_by_role("combobox", name="Hledat ve výbavě").fill("rukavice")
     page.get_by_role("combobox", name="Hledat ve výbavě").press("Enter")
     page.locator(".panel.error").wait_for()
     c.shot("13-chyba")
     c.audit("chyba")
-    page.unroute("**/next/search*")
-    with page.expect_response(lambda r: "/next/search" in r.url):
+    page.unroute(SEARCH)
+    with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Zkusit znovu").click()
     page.locator(".grid").wait_for()
     c.that("opakování po chybě", len(c.names()) > 0)
 
     # A slow first answer must not overwrite a newer one, and a repeated Enter sends nothing.
     held = []
-    page.route("**/next/search*q=bunda*", lambda route: held.append(route))
+    page.route(BUNDA, lambda route: held.append(route))
     box = page.get_by_role("combobox", name="Hledat ve výbavě")
     before = len(searches)
     box.fill("bunda")
@@ -316,7 +390,7 @@ def failures_and_races(c, searches):
     page.wait_for_timeout(500)
     c.that("starší odpověď nepřepíše novější",
            c.names() and all("kalhoty" in n.lower() for n in c.names()), str(c.names()[:2]))
-    page.unroute("**/next/search*q=bunda*")
+    page.unroute(BUNDA)
 
 
 def keyboard(c):
@@ -345,7 +419,8 @@ def percentile(values, share):
 def run(semantic_on=False, channel=None, db=None, shots=None):
     from playwright.sync_api import sync_playwright
 
-    index = Index.open(db or knowledge.default_db("synthetic"))
+    demo_db = knowledge.default_db("synthetic-demo")
+    index = Index.open(db or (demo_db if demo_db.is_file() else knowledge.default_db("synthetic")))
     ranker = adaptive.open_semantic(index) if semantic_on else None
     brand = demo.load_brand()
     httpd = server.make_server(index, 0, adaptive.Adaptive(index, ranker), brand=brand)
@@ -371,7 +446,7 @@ def run(semantic_on=False, channel=None, db=None, shots=None):
                     page.on("pageerror", lambda e: errors.append(str(e)))
                     page.on("console", lambda m: errors.append(m.text) if m.type == "error"
                             and "ERR_FAILED" not in m.text else None)
-                    page.on("request", lambda r: (searches if "/next/search" in r.url else []).append(r.url))
+                    page.on("request", lambda r: (searches if SEARCH.search(r.url) else []).append(r.url))
                     page.on("request", lambda r: remote.append(r.url) if not r.url.startswith(
                         (url.rsplit("/next", 1)[0], "data:")) else None)
                     started = time.perf_counter()

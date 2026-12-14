@@ -190,18 +190,32 @@ class TypoTests(unittest.TestCase):
 
 class SemanticTests(unittest.TestCase):
     def test_neighbour_is_only_a_question(self):
-        public, internal = service().respond("povídat si se spolujezdcem do 3000")
+        # 0.6.0 reads "povídat si se spolujezdcem" with rules (see the next test), so the
+        # semantic path is exercised with words the rules still cannot read.
+        query = "povídat si při vyjížďkách do 3000"
+        public, internal = service().respond(query)
         self.assertEqual((public["status"], public["results"], internal["route"]),
                          ("ambiguous_intent", [], "semantic"))
         self.assertEqual(public["question"], "Hledáte interkom?")
         option = public["suggestions"][0]
-        self.assertEqual((option["query"], option["choose"]), ("povídat si se spolujezdcem do 3000", "intercom"))
+        self.assertEqual((option["query"], option["choose"]), (query, "intercom"))
         # The words the type cannot prove are named before the customer accepts.
-        self.assertEqual(option["drop"], ["povidat", "si", "spolujezdcem"])
-        self.assertIn("povídat, spolujezdcem", option["confirmation"])
+        self.assertEqual(option["drop"], ["povidat", "pri", "vyjizdkach"])
+        self.assertIn("„povídat, při, vyjížďkách“", option["confirmation"])
+        self.assertNotIn("Bez ověření", option["confirmation"])
         accepted, _internal = service().respond(option["query"], choose=option["choose"], drop=option["drop"])
         self.assertEqual(ids(accepted), ["I1"])
         self.assertIn("price_max:3000", [c["key"] for c in accepted["chips"]])
+
+    def test_talking_to_a_passenger_is_read_by_rules_and_needs_rider_data(self):
+        embed = Embedder()
+        public, internal = service(embed).respond("povídat si se spolujezdcem do 3000")
+        self.assertEqual(internal["route"], "rules")
+        self.assertEqual(public["understood"]["categories"], ["intercom"])
+        self.assertIn("riders_min:2", [c["key"] for c in public["chips"]])
+        # These intercoms carry no rider count, so nothing is confirmed and no model is asked.
+        self.assertEqual((public["status"], public["results"]), ("missing_attribute", []))
+        self.assertEqual(embed.calls, [])
 
     def test_two_close_types_are_both_offered(self):
         public, _internal = service().respond("mezi dvěma")

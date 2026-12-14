@@ -1,9 +1,93 @@
-# SOCIAI Discovery Next 0.5.4 – lokální experiment
+# SOCIAI Discovery Next 0.6.0 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
-Zadání: `research/IMPLEMENTATION_0.5.1.md`, `0.5.2.md`, `0.5.3.md`, `0.5.4.md`.
+Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md` a zadání 0.6.0 od vlastníka.
+Technický report pro CTO: `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
+
+## Spuštění 0.6.0 (Windows PowerShell, ze složky repozitáře)
+
+```powershell
+cd C:\cesta\k\SOCIAI-Search
+# 1) smyšlený katalog 600 výrobků + smyšlená tabulka kompatibility (označená jako demo)
+python -m discovery_next.generate --fitment-demo --out data/discovery-next/fixture-demo
+python -m discovery_next.knowledge --source fixture --input data/discovery-next/fixture-demo --db data/discovery-next/synthetic-demo-v3.sqlite3
+# 2) server s ukázkovou stránkou (jen loopback 127.0.0.1)
+$env:SOCIAI_NEXT = "1"
+python -m discovery_next.server --demo --db data/discovery-next/synthetic-demo-v3.sqlite3
+#    se sémantikou: přidejte --semantic (musí běžet Ollama s bge-m3)
+```
+
+Otevřete **http://127.0.0.1:8791/next/demo**. Ukončení Ctrl+C. Databáze má nové schéma 3 a nový
+název souboru; starší `synthetic-v2.sqlite3` zůstává nedotčená. Bez `--fitment-demo` vznikne katalog
+bez kompatibility (`synthetic-v3.sqlite3`, příkazy z oddílu 0.5.4 níže fungují dál).
+
+Co je nové a jak to vyzkoušet v ukázce:
+
+- **Záměr místo slov (CZ i SK):** „Chci si povídat se spolujezdcem“ → interkomy, které podle katalogu
+  spojí alespoň 2 jezdce; „se třemi kamarády“ → alespoň 4; „s kamarády“ bez počtu → otázka „Kolik
+  vás pojede?“ s tlačítky. „Helma, ve které se nemlží plexi“ → jen helmy s Pinlockem v balení
+  (příprava na Pinlock nestačí). „Jezdím do práce i v dešti“ → otázka, jaký oděv. Slovenské tvary
+  (prilba, nohavice, topánky, nepremokavé, veľkosť, skladom, korún, nie…) se čtou jako české.
+  Cena v eurech se nepřevádí – zeptáme se na částku v korunách.
+- **Kompatibilita:** jen z tabulky v katalogu: značka + přesný model + rok (+ náprava u destiček).
+  Chybí-li rok nebo náprava, zeptáme se. Nic se neodhaduje. V demu je tabulka smyšlená a označená.
+- **Widget:** „Rozumíme vám takto: hledáte …“, u každého výrobku „Splňuje: …“, porovnání až 3
+  výrobků (jen údaje z katalogu, „neuvedeno“ = katalog hodnotu nemá), „Načíst další“ po 24,
+  přirozené otázky s odpověďmi na tlačítkách, žádné interní formulace.
+
+## Import skutečného katalogu (jen autorizovaná data, mimo Git)
+
+```powershell
+# Heureka XML feed (SHOPITEM, ITEMGROUP_ID = master/varianty, EAN, PRODUCTNO, IMGURL, PARAM, DELIVERY_DATE)
+python -m discovery_next.feeds heureka --input C:\cesta\feed.xml --db data/discovery-next/actual-feed-v3.sqlite3 --report data/discovery-next/import-report.json
+# MotoVšem BSADMIN export (Content Engine), CZ + SK
+python -m discovery_next.feeds motovsem --cz C:\cesta\export_CZ.xlsx --sk C:\cesta\export_SK.xlsx --category auto --db data/discovery-next/actual-motovsem-v3.sqlite3
+```
+
+- Opakovaný import je **inkrementální**: nezměněný záznam (stejný otisk) se nepřepisuje, změněný se
+  nahradí, nový přidá. Mazání chybějících jen s `--full` (celý snapshot); import, který by smazal
+  vše, se odmítne. Chybný záznam = nic se nezmění. Server změnu databáze pozná sám (v1, do 2 s).
+- Duplicitní ITEM_ID a EAN ve dvou různých výrobcích se **hlásí** v reportu, nic se neslučuje.
+- Export BSADMIN nemá cenu, sklad, URL ani fotky: zůstanou neznámé, rozpočet ani „skladem“ se
+  pak nepotvrdí. Kategorie `auto` jen z názvu; nejasný typ helmy zůstane `unknown` (report).
+- Syntetická a skutečná data nikdy ve stejné databázi.
+
+## API v1 a klienti (stále jen loopback)
+
+`GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=`,
+`/next/v1/suggest?q=`, `/next/v1/status`, `/next/v1/metrics` (jen s `--metrics`, bez textu dotazů).
+Bez `--tenants` je jeden místní klient bez klíče. S `--tenants tenants.json` má každý obchod vlastní
+databázi, klíč (v souboru jen SHA-256), povolené originy, limit dotazů (429) – příklad formátu je
+v hlavičce `discovery_next/tenancy.py`. `--workers N` = N procesů pro vyhledávání (každý drží vlastní
+index v RAM), `--cache 2048` = počet hotových odpovědí v paměti.
+
+## Hodnocení a měření
+
+```powershell
+python -m discovery_next.eval_next dev --failures            # 178 vývojových dotazů (lze ladit)
+python -m discovery_next.eval_next holdout                   # 144 zmrazených dotazů (neladit!)
+python -m discovery_next.loadtest --out data/discovery-next/bench/report.json [--workers 6]
+python -m discovery_next.browser_check --channel msedge
+# slepé hodnocení prodejcem: odpovědi dvou verzí, list bez označení verzí, vyhodnocení
+python -m discovery_next.blind dump --db data/discovery-next/synthetic-demo-v3.sqlite3 --out data/discovery-next/blind/v060.json
+python -m discovery_next.blind prepare --a data/discovery-next/blind/v054.json --b data/discovery-next/blind/v060.json --out data/discovery-next/blind
+python -m discovery_next.blind score --sheet data/discovery-next/blind/blind-sheet.csv --key data/discovery-next/blind/blind-key.json
+```
+
+
+### Naměřeno 0.6.0
+
+2026-12-14, notebook i5-13420H **na baterii**, smyšlená data. Podrobně `research/REPORT_0.6.0.md`.
+
+- Testy 468/468; Edge 326/326 bez modelu, 329/329 s BGE-M3.
+- Holdout (144, spuštěn jednou): 132/144 správných reakcí (0.5.4: 100/144), 0 neověřené kompatibility,
+  0 falešných potvrzení, 20 unisex výrobků u „pánské/dámské“ (stejně jako 0.5.4, k rozhodnutí).
+- 70 000 výrobků: 1 uživatel p95 409 ms; 10 souběžných p95 2,9 s (1 proces) / 1,5 s (6 procesů) –
+  **cíl p95 < 500 ms při souběhu nesplněn**. 0 chyb spojení (0.5.4: 1 140 z 4 500).
+- Loadtest zvyšuje limit místního klienta (`--local-rate`), jinak by všichni simulovaní uživatelé
+  z jedné IP adresy dostávali 429.
 
 ## Vyhledávací widget v prohlížeči (0.5.4)
 

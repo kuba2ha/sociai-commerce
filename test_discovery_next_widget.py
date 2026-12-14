@@ -71,9 +71,9 @@ class FollowUpTests(unittest.TestCase):
 
     def test_semantic_answer_needs_consent_and_keeps_price_and_exclusion(self):
         engine = adapted()
-        first, option, second = self.follow("povídat si se spolujezdcem pod 3000", engine=engine)
+        first, option, second = self.follow("povídat si cestou pod 3000", engine=engine)
         self.assertEqual(first["results"], [])
-        self.assertTrue(option["confirmation"].startswith("Bez ověření:"))
+        self.assertTrue(option["confirmation"].startswith("Ukážeme interkomy; slova „povídat, cestou“"))
         self.assertEqual(ids(second), ["I1"])
         self.assertTrue(any("Na váš pokyn" in note for note in second["notices"]))
         # Choosing the type without consent leaves the words mandatory.
@@ -253,7 +253,8 @@ class DemoRouteTests(unittest.TestCase):
             self.assertTrue(body, path)
         self.assertIn("default-src 'none'", self.get(port, "/next/demo")[1]["Content-Security-Policy"])
         config = json.loads(self.get(port, "/next/demo/config.json")[2])
-        self.assertEqual((config["dataset"], config["semantic"]), ("synthetic", True))
+        self.assertEqual((config["dataset"], config["semantic"], config["api"]), ("synthetic", True, "v1"))
+        self.assertEqual(json.loads(self.get(port, "/next/v1/search?q=rukavice&limit=2&offset=2")[2])["offset"], 2)
         data = json.loads(self.get(port, "/next/suggest?q=" + urllib.parse.quote("černé ruk"))[2])
         self.assertEqual(data["completions"][0]["text"], "černé rukavice")
 
