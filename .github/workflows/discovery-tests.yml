@@ -30,3 +30,4 @@ jobs:
           python -m discovery_next.knowledge --source fixture --input data/discovery-next/fixture --db data/discovery-next/synthetic-v2.sqlite3
           python -m discovery_next.benchmark --queries 80
           python -m discovery_next.evaluate --modes lexical --rounds 1
+          python -m discovery_next.adaptive_eval evaluate --no-semantic

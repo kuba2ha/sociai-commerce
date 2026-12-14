@@ -120,6 +120,11 @@ def check_product(product, r):
     if kind == "season":
         season = _fact(product, "season")
         return (UNKNOWN, None) if season is None else (_verdict(season == value, negated), "season")
+    if kind == "warmth":  # A described cold problem: insulation or heating.
+        flags = (_fact(product, "insulated"), _fact(product, "heated"))
+        if True in flags:
+            return OK, "insulated" if flags[0] else "heated"
+        return (NO, "insulated") if flags == (False, False) else (UNKNOWN, None)
     if kind == "water":
         protection = _fact(product, "water_protection")
         if protection is None:
@@ -295,10 +300,12 @@ class Index:
             return range(len(self.products))
         return sorted(set.intersection(*(set(s) for s in sets)))
 
-    def search(self, query, limit=24):
+    def search(self, query, limit=24, plan=None, scores=None):
+        """plan and scores let the adaptive service pass its own reading and ordering;
+        every product is still verified here."""
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("limit musí být 1–50.")
-        plan = queryplan.parse(query, self.vocabulary)
+        plan = plan or queryplan.parse(query, self.vocabulary)
         confirmed, unconfirmed, excluded_by = [], [], {}
         excluded = hidden_parts = 0
         part_query = bool(plan.categories) and set(plan.categories) <= knowledge.PART_CATEGORIES
@@ -319,8 +326,9 @@ class Index:
             entry = (product, variant, checks)
             (confirmed if status == OK else unconfirmed).append(entry)
 
-        scores = self.lexical.scores(ranking.query_tokens(plan),
-                                     {e[0]["id"] for e in confirmed + unconfirmed})
+        if scores is None:
+            scores = self.lexical.scores(ranking.query_tokens(plan),
+                                         {e[0]["id"] for e in confirmed + unconfirmed})
 
         def score(product):
             return round(scores.get(product["id"], 0.0), 6)
