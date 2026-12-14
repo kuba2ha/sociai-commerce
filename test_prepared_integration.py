@@ -79,3 +79,14 @@ class PreparedIntegrationTests(unittest.TestCase):
                 actual=request(path,payload)
                 self.assertEqual(actual,baseline,(path,q))
         self.assertTrue(request("/api/discovery/status")["prepared_ready"])
+
+    def test_owner_reported_budget_nonempty(self):
+        # The public/synthetic reference corpus contains eligible products.
+        # A vacuous all([]) or parity of two empty result sets is not a pass.
+        for mode in ("0","1"):
+            with patch.dict("os.environ",{"SOCIAI_PREPARED_SEARCH":mode,"SOCIAI_UNIFIED_PREVIEW":"0"}):
+                for q in ("výklopná helma do 3000 Kč","vyklopna helma do 3000 kc"):
+                    with self.subTest(mode=mode,q=q):
+                        for r in (d.search(q),assistant.assist(q)):
+                            self.assertTrue(r["results"],r)
+                            self.assertTrue(all(x["category"]=="modular" and x["price"] is not None and 0<=x["price"]<=3000 for x in r["results"]))
