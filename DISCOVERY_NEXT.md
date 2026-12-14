@@ -1,10 +1,11 @@
-# SOCIAI Discovery Next 0.6.0 – lokální experiment
+# SOCIAI Discovery Next 0.6.1 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
-Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md` a zadání 0.6.0 od vlastníka.
-Technický report pro CTO: `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
+Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka a `research/IMPLEMENTATION_0.6.1.md`.
+Technické reporty pro CTO: `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
+Větev 0.6.1: `dev/discovery-next-0.6.1`, pushnuto k nezávislé kontrole CTO, nemergnuto.
 
 ## Spuštění 0.6.0 (Windows PowerShell, ze složky repozitáře)
 
@@ -58,8 +59,8 @@ python -m discovery_next.feeds motovsem --cz C:\cesta\export_CZ.xlsx --sk C:\ces
 
 `GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=`,
 `/next/v1/suggest?q=`, `/next/v1/status`, `/next/v1/metrics` (jen s `--metrics`, bez textu dotazů).
-Bez `--tenants` je jeden místní klient bez klíče. S `--tenants tenants.json` má každý obchod vlastní
-databázi, klíč (v souboru jen SHA-256), povolené originy, limit dotazů (429) – příklad formátu je
+Bez `--tenants` je jeden místní klient bez klíče (jen vývoj, loopback). S `--tenants tenants.json` má každý obchod vlastní
+databázi, povinný klíč (v souboru jen SHA-256; bez něj se konfigurace nenačte), povolené originy, limit dotazů (429) – příklad formátu je
 v hlavičce `discovery_next/tenancy.py`. `--workers N` = N procesů pro vyhledávání (každý drží vlastní
 index v RAM), `--cache 2048` = počet hotových odpovědí v paměti.
 
@@ -76,6 +77,15 @@ python -m discovery_next.blind prepare --a data/discovery-next/blind/v054.json -
 python -m discovery_next.blind score --sheet data/discovery-next/blind/blind-sheet.csv --key data/discovery-next/blind/blind-key.json
 ```
 
+
+### Naměřeno 0.6.1 (výkon)
+
+2026-12-14, stejný notebook **na síti**, smyšlených 70 000 výrobků, cache odpovědí vypnutá, 1 proces. Podrobně `research/REPORT_0.6.1.md`.
+
+- 10 souběžných: p95 223 / 211 ms (0.6.0 ve stejných párech 1 052 / 1 067 ms), 0 chyb; 25 souběžných p95 463 ms; 50/100 cíl nesplněn (985 / 1 881 ms).
+- Odpovědi shodné s referenčním průchodem 0.6.0 (`Index.search_reference`), kromě schválené přesné shody pohlaví.
+- RAM 775 MB (0.6.0: 588 MB), start 13–15 s.
+- Testy 488/488, Edge 326/326, holdout porušení 20 → 0.
 
 ### Naměřeno 0.6.0
 

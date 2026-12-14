@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-14. Current development preview: 0.4.9 compositional needs (awaiting CTO review and browser retest); 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-14. Current development line: Discovery Next 0.6.1 on dev/discovery-next-0.6.1 (pushed for independent CTO review, not merged); legacy preview 0.4.9 compositional needs awaits browser retest; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -15,7 +15,9 @@ Updated 2026-12-14. Current development preview: 0.4.9 compositional needs (awai
 
 Tool sequence: Git/Python first, GitHub CLI if useful; Codex for local coding and testing after baseline. Evaluate Docker and Typesense at 0.3; BGE-M3 via Ollama after checking local GPU capacity. PostgreSQL for structured multi-tenant data/fitment when architecture requires it; Playwright for browser testing (already used optionally for local visual demo). No new paid tools until a concrete blocker; API usage optional and separately billed. Benchmark before selecting paid hosting. Claude Code optional independent review. No production latency or capacity claims without measurement.
 
-0.6.0 local (awaiting CTO review): Czech/Slovak intents, exact catalogue fitment, schema 3 incremental import with Heureka and MotoVšem adapters, versioned loopback API with tenants and limits, premium widget, frozen holdout and blind seller sheet. Measured gap: p95 < 500 ms is not met at 70k products under concurrency on the test laptop (see research/REPORT_0.6.0.md). Open: authorized catalogue with price/stock/URL/photos and real fitment, seller judgments, server hardware, 70k dense vectors (owner approval), production proxy/TLS/key management.
+0.6.1 (branch dev/discovery-next-0.6.1, pushed for independent CTO review, not merged): performance engine with byte-identical answers to the 0.6.0 full scan; 70k products, 10 concurrent, cache off, 1 process on the test laptop (AC): p95 223/211 ms (0.6.0: 1,052/1,067 ms); exact gender policy; tenant generation coherence. Open: 50+ concurrent on one process, server hardware, representative authorized catalogue, seller judgments. See research/REPORT_0.6.1.md.
+
+0.6.0 (dev/discovery-next-0.6.0, commit 014c9fa, draft PR #8, not merged; its concurrency gap is addressed by 0.6.1): Czech/Slovak intents, exact catalogue fitment, schema 3 incremental import with Heureka and MotoVšem adapters, versioned loopback API with tenants and limits, premium widget, frozen holdout and blind seller sheet. Measured gap: p95 < 500 ms is not met at 70k products under concurrency on the test laptop (see research/REPORT_0.6.0.md). Open: authorized catalogue with price/stock/URL/photos and real fitment, seller judgments, server hardware, 70k dense vectors (owner approval), production proxy/TLS/key management.
 
 0.5.4 local search widget (awaiting CTO review): opt-in `/next/demo` on the real adaptive API, constraint-preserving follow-ups, Edge/Playwright checks at 1440, 390 and 320 px on 600 synthetic products. Still open: owner acceptance on real devices, screen reader and other browsers, seller-written judgments, authorized catalogue with real photos, links and attributes, GPU, 70k indexing, concurrency, public read-only API and production gates.
 
