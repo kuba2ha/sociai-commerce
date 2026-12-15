@@ -71,6 +71,10 @@ def requirement(r, brands=None):
         return "spojení více jezdců"
     if kind == "anti_fog":
         return "proti mlžení (Pinlock v balení)"
+    if kind == "gender_choice":
+        return " nebo ".join(GENDER.get(v, v) for v in value) + " (upřesněte)"
+    if kind == "usage":
+        return {"highway": "na dálnici (neověřitelné)"}.get(value, "způsob jízdy (neověřitelné)")
     if kind == "currency":
         return "cena v cizí měně"
     return ("ne " if r.negated or value is False else "") + FLAG.get(kind, kind)

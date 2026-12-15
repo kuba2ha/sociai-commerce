@@ -23,7 +23,7 @@ from pathlib import Path
 import discovery as d
 import hybrid_lab
 import requirement_guard
-from . import VERSION, knowledge, labels, language, needs, queryplan, semantic, textnorm
+from . import VERSION, knowledge, labels, language, learning, needs, queryplan, recommend, semantic, textnorm
 from . import search as search_module
 
 SCHEMA = "adaptive-1"
@@ -52,8 +52,11 @@ REMOVABLE = frozenset((
     "price_max", "price_min", "size", "in_stock", "color", "brand", "material", "shell_material",
     "gender", "season", "water", "warmth", "insulated", "heated", "breathable", "pinlock",
     "pinlock_ready", "pinlock_included", "sun_visor", "glasses_ready", "bluetooth", "mesh", "mesh_network",
-    "riders_min", "anti_fog",
+    "riders_min", "anti_fog", "usage",
 ))
+# 0.6.4: what each riding situation would need, said honestly because no catalogue fact states it.
+USAGE = {"highway": ("na dálnici", "Vhodnost pro dálnici (hlučnost, aerodynamika, stabilita) katalog u výrobků neuvádí, "
+                                   "proto ji nepotvrdíme ani neodhadneme z ceny či typu.")}
 # Words that place a query in the motorcycle domain whatever the rest says (0.6.2).
 DOMAIN = re.compile(r"\b(?:moto\w*|jezd\w*|jizd\w*|vyjizd\w*|spolujezd\w*)\b")
 # Product types a rain or cold need can point to; asked when the query names none.
@@ -201,6 +204,23 @@ class Adaptive:
         self.products = {p["id"]: p for p in index.products}
         self.brand_names = {textnorm.norm(p["brand"]): p["brand"] for p in index.products if p["brand"]}
         self.fitted = {p["category"] for p in index.products if p.get("fitment")}
+        # 0.6.4 opt-ins, both off by default: an explicit relation list and a frozen ranking experiment.
+        self.relations, self.experiment = None, None
+
+    @property
+    def ranking(self):
+        return self.experiment.version if self.experiment else recommend.RANKING_VERSION
+
+    def complement(self, product_id):
+        """A related product for display: verified facts, lowest known price, no claim of fit."""
+        product = self.products.get(product_id)
+        if product is None:
+            return None
+        prices = [v["price_czk"] for v in product["variants"] if v.get("price_czk") is not None]
+        return {"id": product["id"], "sku": product["sku"], "name": product["name"], "brand": product["brand"],
+                "category": product["category"], "url": product["url"], "facts": labels.facts(product)[:3],
+                "price_from": min(prices) if prices else None,
+                "images": list(product.get("images") or [])[:1]}
 
     def respond(self, query, limit=24, choose="", drop=(), filters=None, rank=True, offset=0):
         """(public response, internal diagnostics). rank=False never calls the model.
@@ -534,6 +554,17 @@ class Adaptive:
                              question="Upřesníte ji, nebo máme hledat bez ní?" if words
                              else "Napíšete ji prosím jinak?")
             return self.suggest(query, plan, corrections, internal, state["model"])
+        usage = [r for r in plan.requirements if r.kind == "usage"]
+        if usage:
+            # The rest of the request is searchable; the customer decides whether to drop the situation.
+            words, notes = zip(*(USAGE[r.value] for r in usage))
+            state["relax"] = {"drop": state["drop"] + [r.label() for r in usage], "words": list(words)}
+            rest = [labels.requirement(r, self.brand_names) for r in plan.requirements
+                    if r.kind not in ("usage", "unread", "negation", "relation", "complaint")]
+            return reply("missing_attribute", " ".join(notes),
+                         question="Ukážeme " + (labels.categories(plan.categories).lower() if plan.categories else "výrobky")
+                         + (" (" + ", ".join(rest) + ")" if rest else "")
+                         + " bez tohoto ověření? Nebo napište, na čem vám záleží – např. sluneční clona, Pinlock.")
         if not plan.anchored():
             return reply("ambiguous_intent", "Zatím nevíme, co hledáte.",
                          question="Jaký typ výrobku potřebujete?")
@@ -585,8 +616,19 @@ class Adaptive:
         notices = list(found["notices"])
         if state["removed"]:
             notices.insert(0, "Na váš pokyn nezohledňujeme: " + ", ".join(i["label"] for i in state["removed"]) + ".")
-        return self.reply("confirmed", plan, corrections, message, results=[self.item(i, plan) for i in found["results"]],
-                          total=total, notices=notices, state=state, facets=facets)
+        items = [self.item(i, plan) for i in found["results"]]
+        intent = learning.intent_of(plan)
+        recommendation = None
+        if not state.get("offset") and (state.get("sort") or plan.sort) == "relevance":
+            if self.experiment is not None and not plan.identifiers:
+                items = self.experiment.reorder(items, intent)  # same verified items, bounded moves
+            recommendation = recommend.build(items, replace(plan, sort="relevance"), total, self.brand_names,
+                                             self.relations, self.complement)
+            if recommendation:
+                recommendation["ranking"] = self.ranking
+        public = self.reply("confirmed", plan, corrections, message, results=items,
+                            total=total, notices=notices, state=state, facets=facets)
+        return public | {"recommendation": recommendation, "intent": intent, "ranking": self.ranking}
 
     def unverifiable(self, plan, corrections, found, state):
         missing = sorted({ATTRIBUTE_NAMES.get(c["requirement"].removeprefix("not_").split(":")[0], "vlastnost")

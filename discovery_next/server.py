@@ -9,6 +9,13 @@ The default mode stays unchanged.
 --demo is a third opt-in: the sandbox page on /next/demo and its lexical
 autocomplete on /next/suggest. Without it those paths do not exist.
 
+0.6.4 opt-ins on top of --demo, all off by default:
+  --events                 local interaction events (POST /next/demo/events, loopback page only;
+                           GET /next/demo/events/status, POST /next/demo/events/clear)
+  --relations FILE         explicit product relations for complementary products
+  --experimental-ranking F frozen offline aggregate that may move verified products ≤ 2 places
+Every other route stays read-only.
+
 Versioned API (0.6.0), on for --adaptive/--semantic/--demo:
   GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=
   GET /next/v1/suggest?q=     GET /next/v1/status     GET /next/v1/metrics (only with --metrics)
@@ -26,7 +33,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import VERSION, adaptive, complete, demo, knowledge, semantic, tenancy
+from . import VERSION, adaptive, complete, demo, knowledge, learning, recommend, semantic, tenancy
 from .search import Index
 
 PORT = 8791
@@ -61,7 +68,11 @@ class Handler(BaseHTTPRequestHandler):
         brand, completer = self.server.demo
         if url.path == demo.CONFIG_PATH:
             self.reply(brand | {"dataset": self.server.index.dataset, "api": "v1",
-                                "semantic": self.server.adaptive.semantic is not None})
+                                "semantic": self.server.adaptive.semantic is not None,
+                                "events": self.server.collector is not None,
+                                "ranking": self.server.adaptive.ranking})
+        elif url.path == "/next/demo/events/status" and self.server.collector is not None:
+            self.reply(self.server.collector.status())
         elif url.path == "/next/suggest":
             self.reply(completer.suggest(urllib.parse.parse_qs(url.query).get("q", [""])[0]))
         else:
@@ -211,7 +222,30 @@ class Handler(BaseHTTPRequestHandler):
     def refuse(self):
         self.reply({"error": "Pouze čtení."}, 405)
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = refuse
+    do_PUT = do_PATCH = do_DELETE = refuse
+
+    def do_POST(self):
+        """Only the opt-in local event collector accepts writes, and only from the demo page itself."""
+        collector = self.server.collector
+        path = self.path.split("?")[0]
+        if collector is None or path not in ("/next/demo/events", "/next/demo/events/clear"):
+            return self.refuse()
+        if not self.allowed() or not self.local_origin:
+            return self.reply({"error": "Pouze localhost."}, 403)
+        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+            return self.reply({"error": "Očekáváme application/json."}, 415)
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit() or int(length) > learning.MAX_BODY:
+            return self.reply({"error": "Událost je příliš velká."}, 413)
+        body = self.rfile.read(int(length))
+        if path.endswith("/clear"):
+            collector.clear()
+            return self.reply(collector.status())
+        try:
+            stored, reason = collector.add(body)
+        except learning.Rejected as error:
+            return self.reply({"error": str(error)}, 400)
+        return self.reply({"stored": stored, "reason": reason}, 202)
 
     def log_message(self, *args):
         pass
@@ -257,7 +291,8 @@ class Local:
 
 
 def make_server(index, port=PORT, service=None, diagnostics=False, brand=None, tenants=None, metrics=False,
-                cache_size=2048):
+                cache_size=2048, events=None):
+    """events: path of the local event file; switches the opt-in collector on (needs the demo)."""
     """brand: validated settings that switch the demo sandbox on; needs a service."""
     server = Server(("127.0.0.1", port), Handler)
     server.index = index
@@ -269,6 +304,10 @@ def make_server(index, port=PORT, service=None, diagnostics=False, brand=None, t
     server.cache = tenancy.ResponseCache(cache_size)
     server.metrics = tenancy.Metrics() if metrics else None
     server.pool = None
+    server.collector = None
+    if events is not None and server.demo is not None and server.local is not None:
+        server.collector = learning.Collector(events, "local", server.local.current.number, service.ranking,
+                                              known=lambda product: product in service.products)
     return server
 
 
@@ -286,6 +325,11 @@ def main(argv=None):
     parser.add_argument("--cache", type=int, default=2048, help="answers kept in memory (0 = off, max 100000)")
     parser.add_argument("--local-rate", type=float, default=Local.rate,
                         help="requests per second for the local tenant (all loopback clients share it)")
+    parser.add_argument("--events", action="store_true",
+                        help="0.6.4 demo: local opt-in interaction events in data/discovery-next/events (needs --demo)")
+    parser.add_argument("--relations", type=Path, help="0.6.4: explicit product relations JSON (complements)")
+    parser.add_argument("--experimental-ranking", type=Path,
+                        help="0.6.4: frozen offline ranking experiment JSON (off by default; restart without it to roll back)")
     parser.add_argument("--workers", type=int, default=0,
                         help="v1 searches in N processes (rules only; each holds its own index in memory)")
     args = parser.parse_args(argv)
@@ -316,6 +360,21 @@ def main(argv=None):
             except semantic.Unavailable as error:
                 print(f"Sémantika není k dispozici, běží jen pravidla: {error}", flush=True)
         service = adaptive.Adaptive(index, ranker)
+    if args.events and not args.demo:
+        print("--events potřebuje --demo.")
+        return 2
+    if (args.relations or args.experimental_ranking) and service is None:
+        print("--relations a --experimental-ranking potřebují --demo nebo --adaptive.")
+        return 2
+    try:
+        if args.relations:
+            service.relations = recommend.load_relations(args.relations, set(service.products))
+        if args.experimental_ranking:
+            service.experiment = learning.Experiment.load(args.experimental_ranking)
+            print(f"Experimentální řazení zapnuto: {service.experiment.version}", flush=True)
+    except (OSError, ValueError) as error:
+        print(f"Soubor relací nebo experimentu nelze načíst: {error}")
+        return 2
     tenants = None
     if args.tenants:
         try:
@@ -324,7 +383,8 @@ def main(argv=None):
             print(f"Konfiguraci klientů nelze načíst: {error}")
             return 2
     tenancy.settle_memory()
-    server = make_server(index, args.port, service, args.diagnostics, brand, tenants, args.metrics, args.cache)
+    server = make_server(index, args.port, service, args.diagnostics, brand, tenants, args.metrics, args.cache,
+                         learning.EVENTS if args.events else None)
     if server.local is not None:
         if not 1 <= args.local_rate <= 100000:
             print("--local-rate musí být 1–100000 dotazů za sekundu.")
@@ -332,7 +392,8 @@ def main(argv=None):
         # Instance attributes: the class defaults stay for every other server.
         server.local.rate, server.local.burst = args.local_rate, max(Local.burst, int(args.local_rate))
     if args.workers:
-        if not 1 <= args.workers <= 32 or tenants or args.semantic or service is None:
+        if (not 1 <= args.workers <= 32 or tenants or args.semantic or service is None
+                or args.relations or args.experimental_ranking):
             print("--workers potřebuje --adaptive, 1–32 procesů, bez --tenants a bez --semantic.")
             return 2
         server.pool = concurrent.futures.ProcessPoolExecutor(args.workers, initializer=_start_worker,
