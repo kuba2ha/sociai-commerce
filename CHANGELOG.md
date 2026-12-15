@@ -1,5 +1,13 @@
 # Changelog
 
+## Discovery Next 0.6.2 — relevance-first AI search (branch dev/discovery-next-0.6.2, uncommitted, awaiting CTO review)
+- Fresh developer-written DEV062 (60) and frozen TEST062 (96) sets with public label errata; metrics split into response kind, coverage, false confirmations, clarification quality, hard violations; standard Recall@10/nDCG@10 count unanswered positives, conditional metrics separate.
+- TEST062, one run per engine: rules 0.6.1 → 0.6.2 response kind 75 → 77/96, useful questions 3 → 9/11, coverage 30 → 33/50, R@10 0.461 → 0.517, 0 violations; false confirmations 1 → 2 (Slovak "sa" now reaches the existing anti-fog intent, which already misread the Czech complaint). BGE-M3 opt-in stays below rules (75/96): negative result, semantic stays off by default.
+- "pánská nebo dámská" (also alebo / či) asks one short question with verified answer buttons; never AND, never relaxed. Slot extensions: unisex, "maximálně za", jakákoli, "interkom pro dva", Slovak alebo/počas/dažďu/sa, "proti dešti", wet crotch → trousers or rain suit. Opt-in semantic may not call a riding-related query out of domain.
+- Native Typesense HNSW vs exact cosine (600 / 2,000 synthetic, temporary container): ANN recall@10 0.989–1.0, distance = 1 − cosine (≤1e-6); HTTP ~60 ms p50 vs in-process exact 14 / 51 ms. No consistent hybrid gain; raw candidates break conditions in 4–6 of the top 10.
+- BM25 contribution cache bounded by entries and pairs (empty postings cost one); scores bit-identical. Typo index cache (`needs._NEAR`) no longer keeps replaced tenant generations alive (0.6.1 at 70k: RSS 777 → 1,164 MB over 5 reloads).
+- Not measured: 70k load smoke and semantic HTTP latency (machine low on memory); 0.6.2 70k reload run stopped by low memory. Tests 517/517 (488 unchanged + 29 new); JS OK. Report: research/REPORT_0.6.2.md.
+
 ## Discovery Next 0.6.1 — performance engine (branch dev/discovery-next-0.6.1, committed and pushed for independent CTO review; not merged)
 - Index.search screens candidates with precomputed sets and fact groups (one representative check_product() verdict per group of equal inputs), exact fitment index, precomputed variant rows checked on one variant; verify() runs only for shown products and any disagreement answers with the unchanged 0.6.0 full scan (`search_reference`). No top-K cutoff; counts, facets, paging, notices and excluded_by (incl. key order) identical.
 - Parity: 0 differences in 36,000 generated comparisons (30 catalogues, mixed unknowns, filters, sorts, pages) and 1,068 on 70k; 0 fallbacks.

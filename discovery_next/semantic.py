@@ -113,7 +113,7 @@ class Typesense:
     """A temporary collection for the experiment; close() removes only that one."""
     name = "typesense"
 
-    def __init__(self, products, vectors, key, url=None, request=None):
+    def __init__(self, products, vectors, key, url=None, request=None, hnsw=None):
         url = url or hybrid_lab.TS
         if urllib.parse.urlsplit(url).hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("Typesense lab accepts only a loopback address")
@@ -126,7 +126,8 @@ class Typesense:
         try:
             self._call("/collections", {"name": self.collection, "fields": [
                 {"name": "name", "type": "string"}, {"name": "text", "type": "string"},
-                {"name": "embedding", "type": "float[]", "num_dim": dimensions}]})
+                {"name": "embedding", "type": "float[]", "num_dim": dimensions}
+                | ({"hnsw_params": dict(hnsw)} if hnsw else {})]})
             self.created = True
             for start in range(0, len(products), 100):
                 batch = products[start:start + 100]
@@ -153,8 +154,19 @@ class Typesense:
         return [hit["document"]["id"] for hit in result.get("hits", [])]
 
     def search(self, vector, depth):
+        return [pid for pid, _distance in self.nearest(vector, depth)]
+
+    def nearest(self, vector, depth, ef=None):
+        """[(id, vector_distance)] from the native HNSW index. Typesense's cosine distance is
+        1 - cosine: a rank signal, not a probability."""
         values = json.dumps(list(vector), separators=(",", ":"), allow_nan=False)
-        return self._search({"q": "*", "per_page": depth, "vector_query": f"embedding:({values}, k: {depth})"})
+        query = f"embedding:({values}, k: {depth}" + (f", ef: {int(ef)}" if ef else "") + ")"
+        params = {"collection": self.collection, "exclude_fields": "embedding,text", "q": "*",
+                  "per_page": depth, "vector_query": query}
+        result = self._call("/multi_search", {"searches": [params]})["results"][0]
+        if "error" in result:
+            raise ValueError("Typesense search failed: " + str(result["error"]))
+        return [(hit["document"]["id"], hit.get("vector_distance")) for hit in result.get("hits", [])]
 
     def keyword(self, words, depth):
         if not words:

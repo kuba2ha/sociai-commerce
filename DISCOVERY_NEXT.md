@@ -1,11 +1,11 @@
-# SOCIAI Discovery Next 0.6.1 – lokální experiment
+# SOCIAI Discovery Next 0.6.2 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
-Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka a `research/IMPLEMENTATION_0.6.1.md`.
-Technické reporty pro CTO: `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
-Větev 0.6.1: `dev/discovery-next-0.6.1`, pushnuto k nezávislé kontrole CTO, nemergnuto.
+Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka, `research/IMPLEMENTATION_0.6.1.md` a `0.6.2.md`.
+Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
+Větev 0.6.2: `dev/discovery-next-0.6.2`, necommitnuto, čeká na kontrolu CTO. Výchozí cesta zůstává **jen pravidla**.
 
 ## Spuštění 0.6.0 (Windows PowerShell, ze složky repozitáře)
 
@@ -75,8 +75,27 @@ python -m discovery_next.browser_check --channel msedge
 python -m discovery_next.blind dump --db data/discovery-next/synthetic-demo-v3.sqlite3 --out data/discovery-next/blind/v060.json
 python -m discovery_next.blind prepare --a data/discovery-next/blind/v054.json --b data/discovery-next/blind/v060.json --out data/discovery-next/blind
 python -m discovery_next.blind score --sheet data/discovery-next/blind/blind-sheet.csv --key data/discovery-next/blind/blind-key.json
+# 0.6.2: nové sady DEV (60, smí se ladit) a TEST (96, zmrazené – jen jeden běh na engine)
+python -m discovery_next.eval_062 hash                       # otisky sad a veřejná errata štítků
+python -m discovery_next.eval_062 dev --engine rules --failures
+python -m discovery_next.eval_062 test --engine rules|semantic|semantic_noguard --json data/discovery-next/eval-062.json
+# 0.6.2: přesný kosinus vs. nativní HNSW v Typesense (jen syntetika do 2 000 výrobků, dočasná kolekce)
+$env:SOCIAI_TYPESENSE_KEY = "<klíč lokální laboratorní instance>"
+python -m discovery_next.vector_eval --db data/discovery-next/synthetic-demo-v3.sqlite3 --typesense-url http://127.0.0.1:8109 --container <název kontejneru>
+# 0.6.2: opakované reloady klienta (paměť, generace, gc.freeze)
+python -m discovery_next.reload_audit --db data/discovery-next/synthetic-2000-v3.sqlite3 --reloads 30 --mode freeze|nofreeze|refreeze
 ```
 
+Laboratorní Typesense pro `vector_eval` spouštějte jako **samostatný dočasný kontejner** (např. port 8109,
+náhodný klíč, `--data-dir /tmp`), ne nad sdílenou instancí; skript vytvoří jen vlastní kolekci
+`sociai_next_lab_*` a vždy ji smaže. V Git Bash přidejte `MSYS_NO_PATHCONV=1`, jinak se `/tmp` převede na cestu Windows.
+
+
+### Naměřeno 0.6.2 (relevance, vektory)
+
+Podrobně `research/REPORT_0.6.2.md`. Zmrazený TEST062 (96): pravidla 77/96 (0.6.1: 75), otázky 9/11, 0 porušení,
+2 falešná potvrzení (záměr „mlžení“ u stížnosti). BGE-M3 75/96, proto zůstává vypnutý. HNSW v Typesense ≈ přesný kosinus
+(recall@10 ≥ 0,989). Výkon 70k a sémantické HTTP v 0.6.2 nezměřeny (málo RAM).
 
 ### Naměřeno 0.6.1 (výkon)
 
