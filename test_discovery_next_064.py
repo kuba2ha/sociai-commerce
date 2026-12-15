@@ -125,10 +125,10 @@ class OwnerLanguageTests(unittest.TestCase):
 
     def test_gender_choice_chip_has_a_customer_label(self):
         public = self.ask("Pánská nebo dámská bunda")
-        self.assertEqual(public["status"], "ambiguous_intent")
+        self.assertEqual(public["status"], "confirmed")  # 0.6.5: union, no forced choice
         labels = [chip["label"] for chip in public["chips"]]
         self.assertNotIn("gender_choice", " ".join(labels))
-        self.assertIn("pánské nebo dámské (upřesněte)", labels)
+        self.assertIn("pánské nebo dámské", labels)
 
     def test_rain_policy_unchanged(self):
         # Owner did not approve a policy change: rain without a type still asks for the garment.
@@ -208,7 +208,9 @@ class RecommendationTests(unittest.TestCase):
 
     def test_later_pages_and_questions_carry_no_recommendation(self):
         self.assertIsNone(self.ask("rukavice", offset=2)["recommendation"])
-        self.assertNotIn("recommendation", self.ask("Pánská nebo dámská bunda"))
+        self.assertNotIn("recommendation", self.ask("Chci jezdit v dešti"))
+        # 0.6.5: an explicit gender OR shows both groups; one pick would choose a gender for the customer.
+        self.assertIsNone(self.ask("Pánská nebo dámská bunda")["recommendation"])
 
     def test_recommendation_only_uses_returned_verified_items(self):
         public = self.ask("rukavice do 2500")

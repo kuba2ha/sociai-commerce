@@ -478,9 +478,12 @@ def recommendation(c):
                and "Kalhoty" not in page.locator(".hero").inner_text()
                and "komplet" in page.locator(".complements").inner_text().lower())
         c.shot("36-doplnky")
+    # 0.6.5 policy change (research/IMPLEMENTATION_0.6.5.md): explicit OR is the union of both groups,
+    # no forced question. Was: "pánské, nebo dámské" question (0.6.2–0.6.4).
     c.search("Pánská nebo dámská bunda", expand=False)
-    c.that("pohlaví: přirozená otázka bez interního klíče", "gender_choice" not in page.locator(".view").inner_text()
-           and "pánské, nebo dámské" in page.locator(".question").inner_text())
+    c.that("pohlaví: sjednocení bez vynucené volby a bez interního klíče",
+           "gender_choice" not in page.locator(".view").inner_text() and page.locator(".question").count() == 0
+           and page.locator(".count").first.inner_text().startswith("20 "), page.locator(".view").inner_text()[:200])
 
 
 def events(c):

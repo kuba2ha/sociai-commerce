@@ -11,6 +11,15 @@ FILES = {
     "/next/demo/page.js": ("page.js", "text/javascript; charset=utf-8"),
     "/next/demo/widget.css": ("widget.css", "text/css; charset=utf-8"),
     "/next/demo/widget.js": ("widget.js", "text/javascript; charset=utf-8"),
+    # 0.6.5 design alternatives for owner acceptance; the default page above stays unchanged.
+    "/next/demo/a": ("a.html", "text/html; charset=utf-8"),
+    "/next/demo/b": ("b.html", "text/html; charset=utf-8"),
+    "/next/demo/shop.css": ("shop.css", "text/css; charset=utf-8"),
+    "/next/demo/variant-a.css": ("variant-a.css", "text/css; charset=utf-8"),
+    "/next/demo/variant-b.css": ("variant-b.css", "text/css; charset=utf-8"),
+    "/next/demo/advisor-core.js": ("advisor-core.js", "text/javascript; charset=utf-8"),
+    "/next/demo/variant-a.js": ("variant-a.js", "text/javascript; charset=utf-8"),
+    "/next/demo/variant-b.js": ("variant-b.js", "text/javascript; charset=utf-8"),
 }
 CONFIG_PATH = "/next/demo/config.json"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "

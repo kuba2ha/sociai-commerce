@@ -130,6 +130,13 @@ def check_product(product, r):
         if gender is None:
             return UNKNOWN, None
         return _verdict(gender == value, negated), "gender"
+    if kind == "gender_choice":
+        # 0.6.5 policy (CTO): an explicit "pánské nebo dámské" is the union of exactly those
+        # groups. Unisex or unknown is never silently added; there is no negated form.
+        gender = _fact(product, "gender")
+        if gender is None:
+            return UNKNOWN, None
+        return _verdict(gender in value, False), "gender"
     if kind == "season":
         season = _fact(product, "season")
         return (UNKNOWN, None) if season is None else (_verdict(season == value, negated), "season")
@@ -349,7 +356,7 @@ _FLAG = ("insulated", "heated", "pinlock_ready", "pinlock_included", "sun_visor"
 CHECK_INPUTS = {
     "brand": ("@brand",), "color": ("color",),
     "material": ("materials", "material_coverage_complete", "genuine_leather"),
-    "shell_material": ("shell_material",), "gender": ("gender",), "season": ("season",),
+    "shell_material": ("shell_material",), "gender": ("gender",), "gender_choice": ("gender",), "season": ("season",),
     "warmth": ("insulated", "heated"), "water": ("water_protection", "water_protection_scope"),
     "pinlock": ("pinlock_included", "pinlock_ready"), "breathable": ("breathable", "mesh", "@intercom"),
     "mesh": ("mesh", "@intercom"), "certification": ("certification",), "certification_min": ("certification",),

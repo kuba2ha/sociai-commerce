@@ -15,6 +15,7 @@ COLOR = {"black": "černá", "white": "bílá", "blue": "modrá", "grey": "šed�
 MATERIAL = {"genuine_leather": "pravá kůže", "synthetic_leather": "umělá kůže", "textile": "textil",
             "neoprene": "neopren", "carbon": "karbon"}
 GENDER = {"men": "pánské", "women": "dámské", "kids": "dětské", "unisex": "unisex"}
+WATER = {"waterproof": "nepromokavé", "water_resistant": "voděodolné"}
 SEASON = {"summer": "letní", "winter": "zimní", "mid_season": "přechodové", "all_season": "celoroční"}
 FLAG = {"warmth": "zateplené nebo vyhřívané", "insulated": "zateplené", "heated": "vyhřívané",
         "breathable": "prodyšné", "pinlock": "s Pinlockem", "pinlock_ready": "příprava na Pinlock",
@@ -72,7 +73,7 @@ def requirement(r, brands=None):
     if kind == "anti_fog":
         return "proti mlžení (Pinlock v balení)"
     if kind == "gender_choice":
-        return " nebo ".join(GENDER.get(v, v) for v in value) + " (upřesněte)"
+        return " nebo ".join(GENDER.get(v, v) for v in value)
     if kind == "usage":
         return {"highway": "na dálnici (neověřitelné)"}.get(value, "způsob jízdy (neověřitelné)")
     if kind == "currency":
@@ -124,7 +125,7 @@ def facts(product):
     return out
 
 
-def why(checks, plan, brands=None):
+def why(checks, plan, brands=None, product=None):
     """Plain reasons a product is shown: each stated requirement it was verified against."""
     met = {c["requirement"] for c in checks if c["status"] == "satisfied"}
     out = []
@@ -132,5 +133,15 @@ def why(checks, plan, brands=None):
         if r.kind in ("unread", "negation", "relation", "currency", "riders_unknown"):
             continue
         if r.label() in met:
-            out.append(requirement(r, brands))
+            known = (product or {}).get("facts", {})
+            gender = known.get("gender", [None])[0]
+            water = known.get("water_protection", [None])[0]
+            # 0.6.5: in a "pánské nebo dámské" union each product names the group it verified for, and
+            # "do deště" names what the catalogue states, so water resistance never reads as waterproof.
+            if r.kind == "gender_choice" and gender in GENDER:
+                out.append(GENDER[gender])
+            elif r.kind == "water" and water in WATER:
+                out.append(WATER[water])
+            else:
+                out.append(requirement(r, brands))
     return list(dict.fromkeys(out))
