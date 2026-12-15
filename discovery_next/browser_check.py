@@ -271,6 +271,7 @@ def scenarios(c, semantic_on, searches):
            and page.locator(".view img").count() == 0)
 
     intents(c)
+    complaints(c)
 
     # Missing data is shown as missing; progressive loading appends the next page.
     c.search("bunda")
@@ -353,6 +354,42 @@ def intents(c):
     c.search("helma do 150 eur")
     c.that("cizí měna se nepřevádí", page.locator(".card").count() == 0
            and "korunách" in page.locator(".question").inner_text())
+
+
+def complaints(c):
+    """0.6.3: a problem with an owned product is asked about, never answered with a replacement."""
+    page = c.page
+    for query in ("zamlžuje se mi plexi na helmě", "zahmlieva sa mi prilba"):
+        c.search(query)
+        c.that(f"stížnost nic nedoporučí: {query}", page.locator(".card").count() == 0
+               and "už máte" in page.locator(".question").inner_text(), page.locator(".view").inner_text()[:200])
+    c.that("bez příslibu vyřešení", "spolehlivě" not in page.locator(".view").inner_text())
+    c.shot("22-stiznost-otazka")
+    c.audit("stížnost")
+    c.search("zamlžuje se mi plexi na helmě do 8000 bez černé")
+    c.that("podmínky ze stížnosti zůstanou v otázce", all(t in page.locator(".chips").inner_text()
+                                                         for t in ("do 8 000 Kč", "ne barva černá")),
+           page.locator(".chips").inner_text())
+    answer = page.get_by_role("button", name=re.compile("Hledám novou helmu"))
+    c.that("odpověď je tlačítko s ověřeným počtem", answer.count() == 1)
+    answer.focus()
+    with page.expect_response(lambda r: SEARCH.search(r.url)) as reply:
+        page.keyboard.press("Enter")
+    body = reply.value.json()
+    page.locator(".grid").wait_for()
+    chips = page.locator(".chips").inner_text()
+    c.that("po odpovědi ověřené helmy se zachovanou cenou a vyloučením",
+           body["status"] == "confirmed" and len(c.names()) > 0
+           and all(t in chips for t in ("do 8 000 Kč", "ne barva černá", "Pinlock v balení"))
+           and all(r["variant"]["price_czk"] <= 8000 for r in body["results"]), chips)
+    c.shot("23-stiznost-po-odpovedi")
+    c.search("chci novou helmu, ve které se plexi nemlží")
+    c.that("výslovný nákup zůstává potvrzený", len(c.names()) > 0 and page.locator(".question").count() == 0)
+    c.search("promokají mi rukavice")
+    c.that("promokavé rukavice: otázka", page.locator(".card").count() == 0
+           and "už máte" in page.locator(".question").inner_text())
+    c.search("SYN-000005")
+    c.that("přesný kód projde beze změny", len(c.names()) > 0)
 
 
 def failures_and_races(c, searches):

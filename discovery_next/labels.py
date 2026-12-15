@@ -43,7 +43,9 @@ def requirement(r, brands=None):
     if kind == "size":
         return "velikost " + ", ".join(value)
     if kind == "color":
-        return no + "barva " + " nebo ".join(COLOR.get(v, v) for v in value)
+        # 0.6.3: a negated colour arrives as one string; never spell it letter by letter.
+        values = (value,) if isinstance(value, str) else value
+        return no + "barva " + " nebo ".join(COLOR.get(v, v) for v in values)
     if kind == "brand":
         return no + "značka " + " nebo ".join((brands or {}).get(v, v) for v in value)
     if kind in ("material", "shell_material"):

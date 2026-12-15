@@ -1,7 +1,7 @@
 # SOCIAI Discovery Next 0.6.2 – relevance-first AI search (report pro CTO)
 
 Datum: 2026-12-14/15. Autor: Claude Code (Opus 5.5). Větev `dev/discovery-next-0.6.2` nad `41d0899`
-(kód = 0.6.1 `c842068`). **Necommitnuto, nepushnuto, nemergnuto, nic nenasazeno.** Žádné stažení modelu,
+(kód = 0.6.1 `c842068`). **Oprava stavu (0.6.3): 0.6.2 je commitnuto jako `81deb89` a pushnuto na `origin/dev/discovery-next-0.6.2` (draft PR #10); text „necommitnuto“ byl v době psaní pravdivý, dnes je zastaralý. Nemergnuto, nic nenasazeno.** Žádné stažení modelu,
 žádná placená služba, žádná nová závislost, žádná skutečná data, 70k vektorů nevznikalo.
 
 ## 1. Shrnutí
@@ -18,7 +18,7 @@ Datum: 2026-12-14/15. Autor: Claude Code (Opus 5.5). Větev `dev/discovery-next-
 4. Nativní HNSW v Typesense 30.2 proti přesnému kosinu: ANN recall@10 0,989–1,000 a recall@50
    0,977–1,000 podle `ef`. Vzdálenost odpovídá 1 − kosinus (chyba ≤ 1e-6). Na 600 a 2 000
    výrobcích je HNSW přes HTTP pomalejší (~60 ms p50) než přesný kosinus v procesu (14 a 51 ms).
-   Výhoda HNSW se projeví až u větších katalogů. Tuto hranici jsem neměřil.
+   Že se výhoda HNSW projeví u větších katalogů, je **hypotéza**; zde nebyla změřena (jen 600 a 2 000 syntetických výrobků).
 5. Hybrid (RRF) ani dense na úrovni kandidátů nepřináší konzistentní zisk. Surový top-10 porušuje
    podmínky v 4,3–6,3 z 10 položek, takže kandidáti bez ověřovače se nesmí ukazovat.
 6. Cache BM25 je omezena počtem položek i dvojic. Prázdný posting stojí 1. Skóre zůstává bitově shodné.

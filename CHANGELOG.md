@@ -1,6 +1,11 @@
 # Changelog
 
-## Discovery Next 0.6.2 — relevance-first AI search (branch dev/discovery-next-0.6.2, uncommitted, awaiting CTO review)
+## Discovery Next 0.6.3 — customer intent and stabilization (branch dev/discovery-next-0.6.3, checkpoint committed and pushed for CTO review, not merged; AC-powered 70k benchmark still open)
+- A symptom on an owned product (fogged visor, wet gloves, glasses pressure) now asks one short question instead of confirming a replacement; explicit purchases ("chci novou helmu…", "aby se nemlžilo") unchanged; budget, colour and exclusions survive the answer button. Both TEST062 anti-fog false confirmations fixed (TEST062 77 → 79/96, false confirmations 2 → 0). Weather wording no longer promises a cure.
+- INTENT063 (50, frozen, developer-written, not blind): 0.6.2 37/50 → 0.6.3 42/50 first run; 45/50 after generic Slovak/word-form slots (not independent).
+- Tests 535/535 (517 + 18 new); JS OK; Edge/Playwright 365 checks, 0 failures. 70k paired HTTP run on battery power: p95 at 10 users 511 ms (0.6.1) vs 533 ms (0.6.3) in the valid pair, a first pair was disturbed; target p95 <= 500 ms not confirmed on battery. 70k reload audit: 6 reloads, one live index, RSS plateau 777-876 MB. Stale 0.6.2 status corrected; HNSW large-catalogue benefit is a hypothesis. Report: research/REPORT_0.6.3.md.
+
+## Discovery Next 0.6.2 — relevance-first AI search (branch dev/discovery-next-0.6.2, committed 81deb89 and pushed, draft PR #10, not merged)
 - Fresh developer-written DEV062 (60) and frozen TEST062 (96) sets with public label errata; metrics split into response kind, coverage, false confirmations, clarification quality, hard violations; standard Recall@10/nDCG@10 count unanswered positives, conditional metrics separate.
 - TEST062, one run per engine: rules 0.6.1 → 0.6.2 response kind 75 → 77/96, useful questions 3 → 9/11, coverage 30 → 33/50, R@10 0.461 → 0.517, 0 violations; false confirmations 1 → 2 (Slovak "sa" now reaches the existing anti-fog intent, which already misread the Czech complaint). BGE-M3 opt-in stays below rules (75/96): negative result, semantic stays off by default.
 - "pánská nebo dámská" (also alebo / či) asks one short question with verified answer buttons; never AND, never relaxed. Slot extensions: unisex, "maximálně za", jakákoli, "interkom pro dva", Slovak alebo/počas/dažďu/sa, "proti dešti", wet crotch → trousers or rain suit. Opt-in semantic may not call a riding-related query out of domain.

@@ -26,7 +26,8 @@ SLOVAK = {
     "dazd": "dest", "dazda": "deste", "dazdi": "desti", "dazdom": "destem", "prsi": "prsi",
     "mrznu": "mrznou", "ruky": "ruce", "hladam": "hledam", "potrebujem": "potrebuju",
     "chcem": "chci", "chcel": "chtel", "chcela": "chtela", "nieco": "neco", "nejake": "nejake",
-    "nejaku": "nejakou", "kupit": "koupit", "spolujazdcom": "spolujezdcem",
+    "nejaku": "nejakou", "novu": "novou", "ktora": "ktera", "ktory": "ktery", "ktore": "ktere",
+    "ktoru": "kterou", "ktorej": "ktere", "kupit": "koupit", "spolujazdcom": "spolujezdcem",
     "spolujazdkynou": "spolujezdkyni", "kamaratom": "kamaradem", "kamaratmi": "kamarady",
     "rozpravat": "povidat", "hovorit": "mluvit", "komunikaciu": "komunikaci", "dosticky": "desticky",
     "filter": "filtr", "kufre": "kufry", "kufor": "kufr", "bateria": "baterie", "batériu": "baterii",
@@ -93,8 +94,45 @@ BARE_COUNT = re.compile(r"\bpro (" + NUMBER + r")\b(?! *(?:\d{3}|tisic\w*|tis|kc
 GROUP = re.compile(r"\b(?:(?:se|s|so) (?:(?:svymi|mymi|moji) )?" + MANY + r"|(?:cel\w* )?(?:parta|partou|partu|parte)|skupin\w*)\b")
 FOG = re.compile(r"\b(?:ne)?(?:za)?(?:mlz\w*|rosi\w*|hmli\w*)\b|\bproti (?:mlzeni|mlze|zamlzeni)\b|"
                  r"\banti ?fog\w*")
+# 0.6.3: a symptom of something the customer already owns is not a request to buy.
+# "mlzi se mi plexi", "moje helma se mlzi", "promokaji mi rukavice" describe a problem;
+# the wished forms ("nemlzi", "aby se nemlzilo", "chci nepromokave") describe a need.
+_FOGW = r"(?:za)?(?:mlz\w*|rosi\w*|hmli\w*)"
+_WETW = r"(?:promok|propoust|prosak|mokn|nasak)\w*"
+_OWNER = r"(?:moje|moji|mou|mojej|nase|nasi|stara|starou|stare|puvodni|soucasna|soucasnou|stavajici)"
+COMPLAINT_PATTERNS = (
+    ("fog", re.compile(r"\b(?:" + _FOGW + r" (?:se )?(?:mi|nam|me)\b|(?:se) (?:mi|nam) " + _FOGW + r"|"
+                       + _OWNER + r" \w+ (?:se )?" + _FOGW + r"|(?:mam|mame) \w+ +(?:ktera|ktery|ktere|co) (?:se )?" + _FOGW + r")")),
+    ("wet_gloves", re.compile(r"\b(?:(?P<v>" + _WETW + r") (?:se )?(?:mi|nam|me)(?: \w+)? rukavic\w*|"
+                              r"rukavic\w* (?:(?:ktere|co) )?(?:mi|nam|me) (?P<w>" + _WETW + r")|"
+                              r"(?:" + _OWNER + r"|mam|mame) (?:\w+ )?rukavic\w* (?:\w+ )?(?:se )?(?P<x>" + _WETW + r"))")),
+    ("glasses", re.compile(r"\b(?:(?P<v>tlac\w*|zatlac\w*|skripe\w*) (?:mi|me|nam|nas)(?: \w+)? bryl\w*|"
+                           r"bryl\w* (?:mi|me|nam|nas) (?P<w>tlac\w*|skripe\w*)|"
+                           r"(?:helm\w*) (?:mi|nam) (?P<x>tlac\w*) (?:na|do) bryl\w*)")),
+)
+# An explicit wish to buy or to find something wins over a described problem.
+PURCHASE = re.compile(r"\b(?:chci|chceme|chtel\w*|chtela|hledam|hledame|hledal\w*|shanim|shaneme|potrebuju|potrebujeme|"
+                      r"potrebuji|koupit|koupim|koupil\w*|poridit|porizovat|objednat|vymenit|vymenim|"
+                      r"nahradit|doporuc\w*|poradte|nabidnete|ukaz\w*|pinlock\w*|vlozk\w*|aby se (?:mi )?ne\w+|"
+                      r"aby \w+ (?:se )?ne\w+|co se ne\w+|ktera se ne\w+|ve ktere se ne\w+|ne(?:za)?mlz\w*|nerosi\w*|"
+                      r"nehmli\w*|nepromok\w*|bryle do helmy|pro bryle)\b")
+
+
+def complaint(text):
+    """(kind, symptom spans, wants_to_buy) when a problem with an owned product is described.
+
+    Without an explicit wish to buy the shop must ask before it recommends anything. With one
+    ("chci novou helmu") the symptom words are still understood, so they never stay unread."""
+    for kind, pattern in COMPLAINT_PATTERNS:
+        m = pattern.search(text)
+        if m:
+            parts = [m.span(g) for g in ("v", "w", "x") if g in pattern.groupindex and m.group(g)]
+            return kind, parts or [m.span()], bool(PURCHASE.search(text))
+    return None
+
+
 # Words that only lead into the fogging phrase ("ve které se mi nebude mlžit").
-FOG_LEAD = frozenset("ve v ktera kterou ktere kterem aby abych se mi nebude nebudou nebylo nemel nemela".split())
+FOG_LEAD = frozenset("proti ve v ktera kterou ktere kterem aby abych se mi nebude nebudou nebylo nemel nemela".split())
 VISOR = re.compile(r"\b(?:plexi|stit\w*|hledi|visor\w*|sklicko|sklo)\b")
 CONTEXT = re.compile(r"\b(?:(?:cestou |cesta |kazdy den |denne )?do (?:prace|skoly|mesta|zamestnani)|"
                      r"dojizd\w*|kazd\w* den|denne|po meste|mestem|na dojizdeni|kompatibiln\w*|"
@@ -142,18 +180,28 @@ def intents(text):
                 found.append(("riders_min", riders, label))
             if not word:
                 found.append(("intent_category", "intercom", "interkom"))
-    fog = FOG.search(text)
-    if fog:
-        start = fog.start()
-        while True:
-            m = re.search(r"([a-z]+) +$", text[:start])
-            if not m or m[1] not in FOG_LEAD:
-                break
-            start = m.start(1)
-        spans.append((start, fog.end()))
+    seen = complaint(text)
+    own = seen if seen and not seen[2] else None
+    if own:
+        found.append(("complaint", own[0], {"fog": "mlžení plexi na vlastní helmě",
+                                            "wet_gloves": "promokavé rukavice, které už máte",
+                                            "glasses": "tlak brýlí v helmě, kterou už máte"}[own[0]]))
+    fogs = list(FOG.finditer(text))
+    if fogs:
+        for fog in fogs:
+            start = fog.start()
+            while True:
+                m = re.search(r"([a-z]+) +$", text[:start])
+                if not m or m[1] not in FOG_LEAD:
+                    break
+                start = m.start(1)
+            spans.append((start, fog.end()))
         for m in VISOR.finditer(text):
             spans.append((m.start(), m.end()))
-        found.append(("anti_fog", True, "helmu, ve které se nemlží plexi"))
+        if not own or own[0] != "fog":
+            found.append(("anti_fog", True, "helmu, ve které se nemlží plexi"))
+    if seen and seen[0] != "fog":
+        spans.extend(seen[1])
     for m in CONTEXT.finditer(text):
         spans.append((m.start(), m.end()))
     return found, spans
