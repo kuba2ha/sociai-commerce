@@ -67,7 +67,7 @@ class Completer:
         for query in found:
             item = {"text": query, "count": None}
             if len(self.index.products) <= MAX_COUNTED:
-                public, _internal = self.service.respond(query, 1, rank=False)
+                public, _internal = self.service.respond(query, 1, rank=False, advise=False)
                 if public["status"] != "confirmed":
                     continue  # Do not lead the customer into a dead end.
                 item["count"] = public["total_confirmed"]

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ukázkový obchod – varianta B: poradce</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/next/demo/shop.css">
+<link rel="stylesheet" href="/next/demo/variant-b.css">
+</head>
+<body class="variant-b">
+<a class="skip" href="#q">Přejít na hledání</a>
+<p class="announce">Ukázkový obchod · smyšlené výrobky a ceny · nic se neprodává</p>
+<header class="shop-header" id="header">
+  <div class="wrap hdr">
+    <span class="logo"><span class="logo-mark" aria-hidden="true"></span><span><span data-brand-name>Ukázkový obchod</span><small data-brand-tagline></small></span></span>
+    <form class="hdr-search" id="search-form" role="search" action="">
+      <label class="sr" for="q">Hledat nebo se zeptat poradce</label>
+      <div class="field">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" maxlength="500" enterkeyhint="search"
+               placeholder="Hledejte, nebo se zeptejte poradce">
+        <button type="submit" class="btn">Hledat</button>
+      </div>
+    </form>
+    <div class="hdr-icons" aria-hidden="true">
+      <span class="hdr-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><span>Účet</span></span>
+      <span class="hdr-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h10.2L20 7H7M10 20h.01M17 20h.01"/></svg><span>Košík</span></span>
+    </div>
+  </div>
+  <nav class="wrap cats" aria-label="Kategorie" id="cats"></nav>
+</header>
+<main id="main">
+  <div class="wrap store" id="store">
+    <p class="crumbs">Úvod</p>
+    <h1>Výbava pro motorkáře</h1>
+    <p class="store-lead">Ukázka poradce vloženého do běžného e-shopu. Obsah stránky je jen zástupný.</p>
+    <div class="placeholders" aria-hidden="true">
+      <div class="ph">Místo pro obsah obchodu</div><div class="ph">Místo pro obsah</div><div class="ph">Místo pro obsah</div>
+    </div>
+    <h2>Kategorie</h2>
+    <div class="cat-tiles" id="tiles"></div>
+  </div>
+  <div class="wrap" id="results-host" hidden></div>
+</main>
+<footer class="wrap foot">
+  <p>Varianta B – poradce s doporučením výrobků v odpovědi. Data jsou smyšlená, obrázky jsou ilustrace kategorie, ne fotografie.</p>
+  <p>Učení z kliknutí a analytika jsou v této ukázce vypnuté. Druhá varianta: <a href="/next/demo/a">chytré hledání (A)</a>.</p>
+</footer>
+
+<button type="button" class="launcher" id="launcher" aria-controls="advisor" aria-expanded="false">
+  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Poradce výbavy</span>
+</button>
+<aside class="advisor" id="advisor" aria-labelledby="advisor-title" hidden>
+  <div class="adv-head">
+    <div>
+      <h2 id="advisor-title">Poradce výbavy</h2>
+      <p class="muted small">Odpovídá podle údajů z katalogu obchodu</p>
+    </div>
+    <button type="button" class="icon-btn" id="advisor-close" aria-label="Zavřít poradce">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <ol class="thread" id="thread" aria-live="polite" aria-label="Konverzace"></ol>
+  <form class="composer" id="composer" action="">
+    <div class="pending" id="pending" hidden>
+      <span id="pending-text"></span>
+      <button type="button" class="cond-undo" id="pending-cancel">Zrušit</button>
+    </div>
+    <div class="composer-row">
+      <label class="sr" for="message">Zpráva poradci</label>
+      <input id="message" type="text" autocomplete="off" maxlength="500" enterkeyhint="send" placeholder="Napište, co řešíte…">
+      <button type="submit" class="btn send" aria-label="Odeslat">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>
+      </button>
+    </div>
+  </form>
+</aside>
+<script src="/next/demo/advisor-core.js"></script>
+<script src="/next/demo/variant-b.js"></script>
+</body>
+</html>

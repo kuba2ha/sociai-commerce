@@ -1,4 +1,4 @@
-# SOCIAI Discovery Next 0.6.4 – lokální experiment
+# SOCIAI Discovery Next 0.6.5 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
@@ -6,6 +6,25 @@ Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř použív
 Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka, `research/IMPLEMENTATION_0.6.1.md` a `0.6.2.md`.
 Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
 Větev 0.6.3: `dev/discovery-next-0.6.3` (checkpoint commitnut a pushnut ke kontrole CTO, nemergnuto; výkon 70k na síti zbývá změřit); `research/REPORT_0.6.3.md`. Větev 0.6.2 je commitnutá (`81deb89`) a pushnutá, draft PR #10, nemergnuto. Výchozí cesta zůstává **jen pravidla**.
+
+## Spuštění 0.6.5 – dvě varianty vzhledu k výběru (Windows PowerShell)
+
+Jen smyšlená data, jen 127.0.0.1, učení a sběr událostí vypnuté. Stejné API `/next/v1/search` a stejná data pro obě varianty.
+
+```powershell
+cd C:\Users\onlyf\SOCIAI-Search
+git switch dev/discovery-next-0.6.5
+$env:SOCIAI_NEXT = "1"
+python -m discovery_next.server --demo --db data/discovery-next/synthetic-demo-v3.sqlite3
+```
+- A – chytré hledání v hlavičce obchodu: http://127.0.0.1:8791/next/demo/a
+- B – poradce s výrobky v odpovědi: http://127.0.0.1:8791/next/demo/b
+- výchozí stránka 0.6.4 beze změny vzhledu: http://127.0.0.1:8791/next/demo
+
+Kontroly: `python -m discovery_next.eval_065` (10 vět vlastníka + navazující kroky, stará/nová sémantika NEBO),
+`python -m discovery_next.browser_065 --channel msedge` (snímky `data\discovery-next\screenshots\065\`, mimo Git).
+API v1 má nový nepovinný parametr `owned` (značka a model vlastního výrobku, max. 80 znaků) a odpověď může nést pole `advisor`.
+Změna politiky: „pánské nebo dámské“ = sjednocení přesně těchto skupin (dříve povinná otázka). Podrobnosti: `research/REPORT_0.6.5.md`.
 
 ## Spuštění 0.6.4 – doporučení, lokální sběr interakcí (Windows PowerShell)
 

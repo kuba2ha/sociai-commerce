@@ -52,13 +52,14 @@ class GenderChoiceTests(unittest.TestCase):
                 self.assertEqual(plan(query).categories, ("jacket",))
 
     def test_choice_asks_one_short_question_with_verified_buttons(self):
+        # 0.6.5 policy change (CTO, research/IMPLEMENTATION_0.6.5.md): explicit OR is the union of exactly
+        # those groups, shown as two groups. Was: one forced question (0.6.2–0.6.4). Same input kept.
         public, _internal = self.service.respond("pánská nebo dámská bunda")
-        self.assertEqual((public["status"], public["results"]), ("ambiguous_intent", []))
-        self.assertEqual(public["question"], "Hledáte pánské, nebo dámské provedení?")
-        self.assertEqual([(o["label"], o["verified_count"]) for o in public["suggestions"]],
-                         [("Pánské", 1), ("Dámské", 1)])
-        # The button keeps every word of the customer and adds only the answer.
-        self.assertEqual(public["suggestions"][1]["query"], "pánská nebo dámská bunda – dámské")
+        self.assertEqual((public["status"], ids(public)), ("confirmed", ["JM", "JW"]))  # never unisex JU
+        groups = public["advisor"]["groups"]
+        self.assertEqual([(g["title"], g["total"]) for g in groups], [("Pánské", 1), ("Dámské", 1)])
+        # Each group's navigation keeps every word of the customer and adds only the answer.
+        self.assertEqual(groups[1]["action"]["query"], "pánská nebo dámská bunda – dámské")
 
     def test_answer_confirms_exactly_that_gender_and_keeps_other_conditions(self):
         public, _internal = self.service.respond("pánská nebo dámská bunda – dámské")
@@ -86,12 +87,13 @@ class GenderChoiceTests(unittest.TestCase):
         self.assertEqual(ids(self.service.respond("unisex bunda")[0]), ["JU"])
 
     def test_plain_search_never_confirms_an_open_choice(self):
+        # 0.6.5: the union is verified per product; unisex and unknown gender stay out.
         found = INDEX.search("pánská nebo dámská bunda", 10)
-        self.assertEqual(found["results"], [])
+        self.assertEqual(sorted(r["id"] for r in found["results"]), ["JM", "JW"])
 
     def test_kids_choice_names_both_options(self):
         public, _internal = self.service.respond("dětská nebo dámská bunda")
-        self.assertEqual(public["question"], "Hledáte dětské, nebo dámské provedení?")
+        self.assertEqual([g["title"] for g in public["advisor"]["groups"]], ["Dětské", "Dámské"])
 
 
 class SlotTests(unittest.TestCase):

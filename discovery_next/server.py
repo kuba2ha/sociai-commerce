@@ -17,7 +17,8 @@ autocomplete on /next/suggest. Without it those paths do not exist.
 Every other route stays read-only.
 
 Versioned API (0.6.0), on for --adaptive/--semantic/--demo:
-  GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=
+  GET /next/v1/search?q=&limit=&offset=&choose=&drop=&price_max=&size=&color=&brand=&stock=&sort=&owned=
+      (0.6.5: owned = brand and model of the customer's own product; the reply may carry `advisor`)
   GET /next/v1/suggest?q=     GET /next/v1/status     GET /next/v1/metrics (only with --metrics)
 With --tenants FILE every v1 call names its shop (X-Sociai-Tenant) and its
 publishable key (X-Api-Key); each shop has its own database, origins and rate
@@ -188,17 +189,18 @@ class Handler(BaseHTTPRequestHandler):
         if len(drop) > 12 or any(len(item) > 60 for item in drop):
             raise ValueError("Příliš mnoho vypuštěných podmínek.")
         choose = params.get("choose", [""])[0]
+        owned = tenancy.clean_query(params.get("owned", [""])[0])
         filters = {key: params[key][0] for key in FILTERS if key in params}
         key = (tenant.id, generation.number, query, limit, offset, choose, tuple(drop),
-               tuple(sorted(filters.items())))
+               tuple(sorted(filters.items())), owned)
         body = self.server.cache.get(key)
-        if body is None and self.server.pool is not None and tenant is self.server.local:
+        if body is None and self.server.pool is not None and tenant is self.server.local and not owned:
             body = self.server.pool.submit(_work, query, int(limit), choose, tuple(drop), filters,
                                            int(offset)).result(timeout=60)
             self.server.cache.put(key, body)
         if body is None:
             public, internal = service.respond(query, int(limit), choose=choose, drop=drop, filters=filters,
-                                               offset=int(offset))
+                                               offset=int(offset), owned=owned)
             if self.server.diagnostics:
                 public = public | {"diagnostics": internal}
             body = json.dumps(public, ensure_ascii=False).encode()

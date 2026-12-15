@@ -23,7 +23,7 @@ from pathlib import Path
 import discovery as d
 import hybrid_lab
 import requirement_guard
-from . import VERSION, knowledge, labels, language, learning, needs, queryplan, recommend, semantic, textnorm
+from . import VERSION, advisor, knowledge, labels, language, learning, needs, queryplan, recommend, semantic, textnorm
 from . import search as search_module
 
 SCHEMA = "adaptive-1"
@@ -52,7 +52,7 @@ REMOVABLE = frozenset((
     "price_max", "price_min", "size", "in_stock", "color", "brand", "material", "shell_material",
     "gender", "season", "water", "warmth", "insulated", "heated", "breathable", "pinlock",
     "pinlock_ready", "pinlock_included", "sun_visor", "glasses_ready", "bluetooth", "mesh", "mesh_network",
-    "riders_min", "anti_fog", "usage",
+    "riders_min", "anti_fog", "usage", "gender_choice",
 ))
 # 0.6.4: what each riding situation would need, said honestly because no catalogue fact states it.
 USAGE = {"highway": ("na dálnici", "Vhodnost pro dálnici (hlučnost, aerodynamika, stabilita) katalog u výrobků neuvádí, "
@@ -62,6 +62,13 @@ DOMAIN = re.compile(r"\b(?:moto\w*|jezd\w*|jizd\w*|vyjizd\w*|spolujezd\w*)\b")
 # Product types a rain or cold need can point to; asked when the query names none.
 WEATHER_FAMILIES = ("jacket", "pants", "gloves", "boots", "rainwear")
 RIDER_COUNTS = (2, 3, 4, 6)
+# 0.6.5 advisor: verified groups for a weather need without a product type (title, short note).
+ADVISOR_FAMILIES = {
+    "rain": (("rainwear", "Pláštěnky a nepromoky", "přes výbavu, kterou už máte"),
+             ("jacket", "Bundy", ""), ("pants", "Kalhoty", ""), ("gloves", "Rukavice", ""), ("boots", "Boty", "")),
+    "cold": (("gloves", "Rukavice", ""), ("jacket", "Bundy", ""), ("pants", "Kalhoty", ""),
+             ("base_layer", "Funkční prádlo", ""), ("boots", "Boty", "")),
+}
 PAGE_LIMIT = 2000
 # Unread words that change the meaning of their neighbours are never dropped.
 BINDING_WORDS = frozenset("""alespon aspon max min maximalne minimalne nejvyse nejmene pod nad od do jen pouze
@@ -222,12 +229,17 @@ class Adaptive:
                 "price_from": min(prices) if prices else None,
                 "images": list(product.get("images") or [])[:1]}
 
-    def respond(self, query, limit=24, choose="", drop=(), filters=None, rank=True, offset=0):
+    def respond(self, query, limit=24, choose="", drop=(), filters=None, rank=True, offset=0, owned="",
+                advise=True):
         """(public response, internal diagnostics). rank=False never calls the model.
 
         choose: product type the customer confirmed. drop: requirement keys or
         unread words they explicitly gave up. filters: extra conditions from the UI.
+        owned: 0.6.5, the customer's own product (brand and model) when they describe a problem with it.
+        advise: 0.6.5, add the `advisor` field; follow-ups that only count or preview pass False.
         """
+        if not isinstance(owned, str) or len(owned) > advisor.MAX_OWNED:
+            raise ValueError("Značka a model mohou mít nejvýše 80 znaků.")
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("limit musí být 1–50.")
         if type(offset) is not int or not 0 <= offset <= PAGE_LIMIT:
@@ -258,7 +270,8 @@ class Adaptive:
             return self.reply("ambiguous_intent", plan, corrections,
                               "Nejsme si jistí, co chcete vyloučit nebo k čemu výrobek má být.",
                               question="Napište prosím, jaký typ výrobku hledáte, bez záporu?"), internal
-        early = self.clarify(query, plan, corrections)
+        ctx = {"filters": dict(filters or {}), "owned": owned, "advise": advise}
+        early = self.clarify(query, plan, corrections, ctx)
         if early:
             if drop:
                 raise ValueError("Tuto podmínku nelze vypustit.")
@@ -273,26 +286,26 @@ class Adaptive:
             plan = need[1]
         plan, removed = self.without(plan, drop, query)
         state = {"choose": choose, "drop": list(drop), "removed": removed, "extra": extra, "sort": sort,
-                 "model": rank, "offset": offset}
+                 "model": rank, "offset": offset, "filters": dict(filters or {}), "advise": advise, "query": query}
         public = self.finish(query, plan, limit, corrections, internal, state, need=bool(need) and rank)
         return public, internal
 
-    def clarify(self, query, plan, corrections):
+    def clarify(self, query, plan, corrections, ctx=None):
         """Questions the rules can ask before searching: currency and group size."""
+        ctx = ctx or {"filters": {}, "owned": "", "advise": False}
         kinds = {r.kind for r in plan.requirements}
         if "currency" in kinds:
             return self.reply("ambiguous_intent", plan, corrections,
                               "Ceny v katalogu jsou v korunách. Částku v jiné měně nepřevádíme, kurz by byl odhad.",
                               question="Jakou nejvyšší cenu v korunách máte na mysli?")
         if "complaint" in kinds:
-            return self.complaint(query, plan, corrections)
-        if "gender_choice" in kinds:
-            return self.gender_choice(query, plan, corrections)
+            return self.complaint(query, plan, corrections, ctx)
+        # 0.6.5: an explicit "pánské nebo dámské" is searched as the union of both groups (no question).
         if "riders_unknown" in kinds:
             options = []
             for count in RIDER_COUNTS:
                 follow = f"{query.rstrip(' .?!')} – {count} {'jezdci' if count < 5 else 'jezdců'}"
-                public, _internal = self.respond(follow, 1, rank=False)
+                public, _internal = self.respond(follow, 1, rank=False, advise=False)
                 if public["total_confirmed"]:
                     options.append({"label": f"{count} {'jezdci' if count < 5 else 'jezdců'}", "query": follow, "choose": "",
                                     "drop": [], "confirmation": "", "verified_count": public["total_confirmed"],
@@ -302,7 +315,7 @@ class Adaptive:
                               question="Kolik vás pojede celkem, včetně vás?", suggestions=options)
         return None
 
-    def complaint(self, query, plan, corrections):
+    def complaint(self, query, plan, corrections, ctx=None):
         """A problem with a product the customer already owns. Ask; never replace it unasked.
 
         The one button runs the customer's own words plus an explicit purchase answer, so
@@ -315,17 +328,24 @@ class Adaptive:
         plan = replace(plan, requirements=keep)
         # A second product noun would read as a relation between two products.
         follow = f"{query.rstrip(' .?!')}{queryplan.ANSWER}{topic['short'] if plan.categories else topic['answer']}"
-        public, _internal = self.respond(follow, 1, rank=False)
+        public, _internal = self.respond(follow, 1, rank=False, advise=False)
         options = []
         if public["total_confirmed"]:
             options.append({"label": topic["label"], "query": follow, "choose": "", "drop": [],
                             "confirmation": topic["confirmation"], "verified_count": public["total_confirmed"],
                             "answer": topic["label"]})
-        return self.reply("ambiguous_intent", plan, corrections, topic["message"], question=topic["question"],
-                          suggestions=options)
+        public = self.reply("ambiguous_intent", plan, corrections, topic["message"], question=topic["question"],
+                            suggestions=options)
+        if ctx and ctx["advise"]:
+            purchase = None
+            if options:
+                purchase = advisor.action(topic["label"], follow, filters=ctx["filters"],
+                                          count=options[0]["verified_count"])
+            public["advisor"] = advisor.owned_problem(self, query, kind, plan, ctx["filters"], ctx["owned"], purchase)
+        return public
 
     def gender_choice(self, query, plan, corrections):
-        """ "pánská nebo dámská": one short question. Never both at once, never relaxed.
+        """0.6.4 policy, kept for comparison only (no longer called): one forced question.
 
         Each button sends the customer's words plus their answer after queryplan.ANSWER;
         it is offered only when that exact follow-up shows verified products."""
@@ -334,7 +354,7 @@ class Adaptive:
         options = []
         for value, name in zip(values, names):
             follow = f"{query.rstrip(' .?!')}{queryplan.ANSWER}{name}"
-            public, _internal = self.respond(follow, 1, rank=False)
+            public, _internal = self.respond(follow, 1, rank=False, advise=False)
             if public["total_confirmed"]:
                 options.append({"label": name.capitalize(), "query": follow, "choose": "", "drop": [],
                                 "confirmation": "", "verified_count": public["total_confirmed"],
@@ -352,11 +372,16 @@ class Adaptive:
                               else "Jaký typ výrobku hledáte?", suggestions=options, state=state)
         options = self.options([f for f in WEATHER_FAMILIES], query)
         names = [o["label"] for o in options]
-        topic = "do deště" if any(r.kind == "water" for r in plan.requirements) else "na zimu"
+        rain = any(r.kind == "water" for r in plan.requirements)
+        topic = "do deště" if rain else "na zimu"
         question = ("Co " + topic + " hledáte – " + ", ".join(names[:-1]) + (", nebo " if len(names) > 1 else "")
                     + names[-1] + "?") if names else "Jaký typ výrobku hledáte?"
-        return self.reply("ambiguous_intent", plan, corrections, "Rádi poradíme. Upřesněte prosím typ výrobku.",
-                          question=question, suggestions=options, state=state)
+        public = self.reply("ambiguous_intent", plan, corrections, "Rádi poradíme. Upřesněte prosím typ výrobku.",
+                            question=question, suggestions=options, state=state)
+        if state.get("advise"):
+            public["advisor"] = advisor.situation(self, query, plan, state, ADVISOR_FAMILIES["rain" if rain else "cold"],
+                                                  "rain" if rain else "cold")
+        return public
 
     def vehicle(self, query, plan, limit, corrections, internal, state):
         """Compatibility only from exact catalogue rows: make, model, year and position."""
@@ -391,7 +416,7 @@ class Adaptive:
             options = []
             for word, label in (("přední", "přední"), ("zadní", "zadní")):
                 follow = f"{query.rstrip(' .?!')} {word}"
-                public, _internal = self.respond(follow, 1, rank=False)
+                public, _internal = self.respond(follow, 1, rank=False, advise=False)
                 if public["total_confirmed"]:
                     options.append({"label": label, "query": follow, "choose": "", "drop": [], "confirmation": "",
                                     "verified_count": public["total_confirmed"],
@@ -462,7 +487,7 @@ class Adaptive:
         """Answers the customer may pick. Each is verified by running that exact follow-up."""
         out = []
         for family in families:
-            public, _internal = self.respond(query, 1, choose=family, drop=drop, rank=False)
+            public, _internal = self.respond(query, 1, choose=family, drop=drop, rank=False, advise=False)
             if not public["total_confirmed"]:
                 continue  # Never a button that leads to nothing.
             words = as_typed(query, drop)
@@ -561,10 +586,13 @@ class Adaptive:
             state["relax"] = {"drop": state["drop"] + [r.label() for r in usage], "words": list(words)}
             rest = [labels.requirement(r, self.brand_names) for r in plan.requirements
                     if r.kind not in ("usage", "unread", "negation", "relation", "complaint")]
-            return reply("missing_attribute", " ".join(notes),
-                         question="Ukážeme " + (labels.categories(plan.categories).lower() if plan.categories else "výrobky")
-                         + (" (" + ", ".join(rest) + ")" if rest else "")
-                         + " bez tohoto ověření? Nebo napište, na čem vám záleží – např. sluneční clona, Pinlock.")
+            public = reply("missing_attribute", " ".join(notes),
+                           question="Ukážeme " + (labels.categories(plan.categories).lower() if plan.categories else "výrobky")
+                           + (" (" + ", ".join(rest) + ")" if rest else "")
+                           + " bez tohoto ověření? Nebo napište, na čem vám záleží – např. sluneční clona, Pinlock.")
+            if state.get("advise") and not state.get("offset"):
+                public["advisor"] = advisor.partial(self, query, plan, state, [r.label() for r in usage], list(words))
+            return public
         if not plan.anchored():
             return reply("ambiguous_intent", "Zatím nevíme, co hledáte.",
                          question="Jaký typ výrobku potřebujete?")
@@ -603,7 +631,7 @@ class Adaptive:
         product = self.products[found["id"]]
         return {k: found[k] for k in ("id", "sku", "name", "brand", "category", "url", "variant", "checks")} | {
             "facts": labels.facts(product), "provenance": product["source_type"],
-            "why": labels.why(found["checks"], plan, self.brand_names) if plan else [],
+            "why": labels.why(found["checks"], plan, self.brand_names, product) if plan else [],
             "images": list(product.get("images") or [])[:4],
             "variants": [{k: v.get(k) for k in ("size", "price_czk", "stock_qty", "availability")}
                          for v in product["variants"]]}
@@ -626,9 +654,15 @@ class Adaptive:
                                              self.relations, self.complement)
             if recommendation:
                 recommendation["ranking"] = self.ranking
+        choice = next((r.value for r in plan.requirements if r.kind == "gender_choice"), None)
+        if choice:
+            recommendation = None  # one pick would choose a gender for the customer; the groups show both
         public = self.reply("confirmed", plan, corrections, message, results=items,
                             total=total, notices=notices, state=state, facets=facets)
-        return public | {"recommendation": recommendation, "intent": intent, "ranking": self.ranking}
+        public |= {"recommendation": recommendation, "intent": intent, "ranking": self.ranking}
+        if choice and state.get("advise") and not state.get("offset"):
+            public["advisor"] = advisor.groups(self, state["query"], plan, state, choice)
+        return public
 
     def unverifiable(self, plan, corrections, found, state):
         missing = sorted({ATTRIBUTE_NAMES.get(c["requirement"].removeprefix("not_").split(":")[0], "vlastnost")

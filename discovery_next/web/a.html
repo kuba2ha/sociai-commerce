@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ukázkový obchod – varianta A: chytré hledání</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/next/demo/shop.css">
+<link rel="stylesheet" href="/next/demo/variant-a.css">
+</head>
+<body class="variant-a">
+<a class="skip" href="#q">Přejít na hledání</a>
+<p class="announce">Ukázkový obchod · smyšlené výrobky a ceny · nic se neprodává</p>
+<header class="shop-header" id="header">
+  <div class="wrap hdr">
+    <span class="logo"><span class="logo-mark" aria-hidden="true"></span><span><span data-brand-name>Ukázkový obchod</span><small data-brand-tagline></small></span></span>
+    <form class="hdr-search" id="search-form" role="search" action="">
+      <label class="sr" for="q">Hledat v obchodě</label>
+      <div class="field">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" maxlength="500" enterkeyhint="search"
+               placeholder="Hledejte výrobek nebo popište, co potřebujete" aria-controls="overlay" aria-expanded="false">
+        <button type="submit" class="btn">Hledat</button>
+      </div>
+    </form>
+    <div class="overlay" id="overlay" role="region" aria-label="Výsledky hledání" hidden></div>
+    <div class="hdr-icons" aria-hidden="true">
+      <span class="hdr-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><span>Účet</span></span>
+      <span class="hdr-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h10.2L20 7H7M10 20h.01M17 20h.01"/></svg><span>Košík</span></span>
+    </div>
+  </div>
+  <nav class="wrap cats" aria-label="Kategorie" id="cats"></nav>
+</header>
+<div class="backdrop" id="backdrop" hidden></div>
+<main id="main">
+  <div class="wrap store" id="store">
+    <p class="crumbs">Úvod</p>
+    <h1>Výbava pro motorkáře</h1>
+    <p class="store-lead">Ukázka vyhledávání vloženého do běžného e-shopu. Obsah stránky je jen zástupný.</p>
+    <div class="placeholders" aria-hidden="true">
+      <div class="ph">Místo pro obsah obchodu</div><div class="ph">Místo pro obsah</div><div class="ph">Místo pro obsah</div>
+    </div>
+    <h2>Kategorie</h2>
+    <div class="cat-tiles" id="tiles"></div>
+  </div>
+  <div class="wrap" id="results-host" hidden></div>
+</main>
+<footer class="wrap foot">
+  <p>Varianta A – kompaktní vyhledávání v hlavičce obchodu. Data jsou smyšlená, obrázky jsou ilustrace kategorie, ne fotografie.</p>
+  <p>Učení z kliknutí a analytika jsou v této ukázce vypnuté. Druhá varianta: <a href="/next/demo/b">poradce (B)</a>.</p>
+</footer>
+<script src="/next/demo/advisor-core.js"></script>
+<script src="/next/demo/variant-a.js"></script>
+</body>
+</html>
