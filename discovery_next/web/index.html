@@ -23,12 +23,27 @@
   </div>
 </header>
 <main class="wrap">
-  <h1 class="page-title">Najděte výbavu</h1>
+  <section class="intro">
+    <h1 class="page-title">Najdeme výbavu, která vám sedne</h1>
+    <p class="page-lead">Napište, co potřebujete, klidně celou větou. Doporučíme jen to, co katalog skutečně ověří.</p>
+  </section>
   <div id="search" tabindex="-1"></div>
   <noscript><p>Vyhledávání potřebuje zapnutý JavaScript.</p></noscript>
 </main>
 <footer class="wrap foot">
-  Lokální ukázka. Výrobky, značky, ceny i sklad jsou smyšlené; obrázky jsou jen ilustrace kategorie.
+  <section class="privacy" id="privacy" hidden aria-labelledby="privacy-title">
+    <div class="privacy-text">
+      <h2 id="privacy-title">Učení z interakcí (lokální ukázka)</h2>
+      <p>Vypnuto. Po zapnutí se na tomto počítači ukládá, které výrobky jste viděli a otevřeli a zda výběr pomohl.
+        Bez textu dotazu, jména, e-mailu, IP adresy a trvalého identifikátoru. Nic se neodesílá ven a řazení se samo nemění.</p>
+    </div>
+    <div class="privacy-actions">
+      <label class="switch"><input type="checkbox" id="collect"><span>Povolit lokální sběr</span></label>
+      <p class="privacy-status" id="collect-status" role="status" aria-live="polite"></p>
+      <button type="button" class="ghost" id="collect-clear">Smazat lokální data</button>
+    </div>
+  </section>
+  <p>Lokální ukázka. Výrobky, značky, ceny i sklad jsou smyšlené; obrázky jsou jen ilustrace kategorie.</p>
 </footer>
 <script src="/next/demo/widget.js"></script>
 <script src="/next/demo/page.js"></script>

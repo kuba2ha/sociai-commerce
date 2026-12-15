@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import DATA, adaptive, demo, knowledge, server
+from . import DATA, adaptive, demo, knowledge, recommend, server
 from .search import Index
 
 SHOTS = DATA / "screenshots"
@@ -58,8 +58,8 @@ AUDIT = """() => {
       const name = node.getAttribute('aria-label') || node.textContent.trim() || (node.labels && node.labels.length);
       if (!name) unnamed.push(node.outerHTML.slice(0, 60));
       // A product name's click area is stretched over its whole card.
-      const target = node.matches('input[type=checkbox]') ? node.closest('label')
-        : node.matches('.name') ? node.closest('.card') : node;
+      const target = (node.matches('input[type=checkbox]') ? node.closest('label')
+        : node.matches('.name') ? node.closest('.card, .hero, .alt') : node) || node;
       const box = target.getBoundingClientRect();
       if (box.height < 24 || box.width < 24) small.push(node.outerHTML.slice(0, 60));
     }
@@ -105,17 +105,32 @@ class Check:
         except Exception:
             return False
 
-    def search(self, query):
+    def search(self, query, expand=True):
+        """expand: open the full list ("Zobrazit všech N výsledků") as an older customer path would."""
         box = self.page.get_by_role("combobox", name="Hledat ve výbavě")
         box.fill(query)
         started = time.perf_counter()
         with self.page.expect_response(lambda r: SEARCH.search(r.url)):
             box.press("Enter")
         self.page.locator(".view:not([aria-busy])").wait_for()
-        return (time.perf_counter() - started) * 1000
+        elapsed = (time.perf_counter() - started) * 1000
+        if expand:
+            self.expand()
+        return elapsed
+
+    def expand(self):
+        show = self.page.locator(".show-all")
+        if show.count():
+            show.click()
+            self.page.locator(".grid").wait_for()
+
+    def results(self):
+        self.page.locator(".view:not([aria-busy])").wait_for()
+        self.page.locator(".reco, .grid").first.wait_for()
 
     def names(self):
-        return self.page.locator(".grid .name").all_inner_texts()
+        grid = self.page.locator(".grid .name")
+        return grid.all_inner_texts() if grid.count() else self.page.locator(".reco .name").all_inner_texts()
 
     def focused(self):
         return self.page.evaluate("() => { const e = document.querySelector('#search').shadowRoot.activeElement;"
@@ -210,7 +225,7 @@ def scenarios(c, semantic_on, searches):
     c.audit("filtr bez shody")
     with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Zrušit podmínku do 1 Kč").click()
-    page.locator(".grid").wait_for()
+    c.results()
     # Natural language need, then a clarification and its real follow-up.
     c.search("mrznou mi prsty")
     c.that("potřeba: jen rukavice", c.names() and all("rukavice" in n.lower() for n in c.names()), str(c.names()[:3]))
@@ -226,7 +241,7 @@ def scenarios(c, semantic_on, searches):
     c.that("odpověď na otázku drží podmínky",
            body["status"] == "confirmed" and all(r["category"] == "boots" and r["variant"]["price_czk"] <= 3000
                                                  for r in body["results"]), body["status"])
-    page.locator(".grid").wait_for()
+    c.results()
 
     # Unverifiable property: nothing shown until the customer agrees to drop it.
     c.search("tichá helma do 5000")
@@ -235,7 +250,7 @@ def scenarios(c, semantic_on, searches):
     c.audit("nelze ověřit")
     with page.expect_response(lambda r: "drop=ticha" in r.url):
         page.get_by_role("button", name="Hledat bez: tichá").click()
-    page.locator(".grid").wait_for()
+    c.results()
     notes = page.locator(".notices").inner_text()
     c.that("uvolnění je viditelné", "tichá" in notes and page.locator(".chip.removed").count() == 1, notes)
 
@@ -249,12 +264,12 @@ def scenarios(c, semantic_on, searches):
         c.shot("10-semanticka-otazka")
         with page.expect_response(lambda r: "choose=" in r.url):
             answer.click()
-        page.locator(".grid").wait_for()
+        c.results()
         c.that("po potvrzení ověřené výsledky se zachovanou cenou",
                "do 3 000 Kč" in page.locator(".chips").inner_text() and len(c.names()) > 0)
         c.shot("11-po-potvrzeni")
     else:
-        c.that("bez modelu přizná omezení", "nerozumíme" in page.locator(".question").inner_text())
+        c.that("bez modelu přizná omezení", "nerozumíme" in page.locator(".question").inner_text().lower())
         c.shot("10-bez-modelu")
 
     c.search("recept na guláš")
@@ -343,7 +358,7 @@ def intents(c):
     c.shot("19-pocet-jezdcu")
     with page.expect_response(lambda r: SEARCH.search(r.url) and "jezdci" in r.url):
         page.get_by_role("button", name=re.compile("Celkem 4 jezdci")).click()
-    page.locator(".grid").wait_for()
+    c.results()
     c.that("po odpovědi interkomy pro 4 jezdce", "4 jezdců" in page.locator(".chips").inner_text(),
            page.locator(".chips").inner_text())
     c.search("Jezdím každý den do práce i v dešti.")
@@ -376,7 +391,7 @@ def complaints(c):
     with page.expect_response(lambda r: SEARCH.search(r.url)) as reply:
         page.keyboard.press("Enter")
     body = reply.value.json()
-    page.locator(".grid").wait_for()
+    c.results()
     chips = page.locator(".chips").inner_text()
     c.that("po odpovědi ověřené helmy se zachovanou cenou a vyloučením",
            body["status"] == "confirmed" and len(c.names()) > 0
@@ -392,6 +407,123 @@ def complaints(c):
     c.that("přesný kód projde beze změny", len(c.names()) > 0)
 
 
+def recommendation(c):
+    """0.6.4: one pick and at most two alternatives first; every match one click away."""
+    page = c.page
+    c.search("Hledám boty velikost 44 do 4000 Kč", expand=False)
+    hero = page.locator(".hero")
+    c.that("doporučení: jeden hlavní výrobek", hero.count() == 1 and page.locator(".grid").count() == 0)
+    c.that("nejvýše dvě alternativy", page.locator(".reco .alt").count() <= 2)
+    c.that("důvody z ověřených údajů", "Velikost 44 skladem" in hero.inner_text()
+           and "V rozpočtu do 4 000 Kč" in hero.inner_text(), hero.inner_text()[:200])
+    show = page.locator(".show-all")
+    c.that("odkaz na všechny výsledky", show.count() == 1 and "Zobrazit všech 6 výsledků" in show.inner_text(),
+           show.inner_text() if show.count() else "")
+    c.shot("30-doporuceni")
+    c.shot("30-doporuceni-cele", full=True)
+    c.audit("doporučení")
+    show.click()
+    page.locator(".grid").wait_for()
+    c.that("rozbalení ukáže všechny shody", page.locator(".grid .card").count() == 6)
+    c.that("rozbalený seznam má filtry a řazení", page.locator(".sort select").count() == 1)
+    c.shot("31-vsechny-vysledky")
+    page.get_by_role("button", name="Zpět na doporučení").click()
+    c.that("zpět na doporučení", page.locator(".hero").count() == 1)
+    if page.viewport_size["width"] > 800:  # the side panel; the mobile sheet is covered in scenarios()
+        c.search("rukavice", expand=True)
+        with page.expect_response(lambda r: "color=" in r.url):
+            page.locator("aside .choice.color").first.click()
+        page.locator(".view:not([aria-busy])").wait_for()
+        page.get_by_role("button", name="Zpět na doporučení").click()
+        c.that("zpět zachová filtr zákazníka", page.locator(".chip.from-filter").count() == 1
+               and page.locator(".reco").count() == 1, page.locator(".chips").inner_text())
+        picked = page.locator(".reco .name").first.inner_text()
+        c.that("doporučení respektuje filtr", page.locator(".reco").count() == 1 and bool(picked))
+
+    c.search("rukavice skladem", expand=False)  # stock is a condition, so it cannot single one out
+    c.that("bez rozlišujícího údaje neutrální shody", page.locator(".reco.neutral").count() == 1
+           and "doporučené shody" in page.locator(".reco").inner_text().lower()
+           and "doporučujeme" not in page.locator(".reco").inner_text().lower(), page.locator(".view").inner_text()[:200])
+    c.shot("32-neutralni-shody")
+    c.search("nejlevnější rukavice", expand=False)
+    prices = [int("".join(ch for ch in t if ch.isdigit())) for t in page.locator(".grid .price").all_inner_texts()
+              if "Kč" in t]
+    c.that("výslovné řazení podle ceny má přednost", page.locator(".reco").count() == 0 and prices == sorted(prices),
+           str(prices[:5]))
+    c.search("SYN-000005", expand=False)
+    c.that("přesný kód: přesná shoda", "přesná shoda" in page.locator(".hero").inner_text().lower())
+    page.keyboard.press("Escape")
+
+    # Owner's failures, 2026-12-15.
+    c.search("Nechci rukavice z pravé kůže", expand=False)
+    c.that("zápor patří materiálu, ne rukavicím", c.names() and all("rukavice" in n.lower() for n in c.names())
+           and "bez pravé kůže" in page.locator(".hero").inner_text().lower(), page.locator(".view").inner_text()[:200])
+    c.shot("33-bez-kuze")
+    c.search("Chci helmu na dálnici a nosím brýle", expand=False)
+    question = page.locator(".question").inner_text()
+    c.that("dálnice: přiznáme, že ji katalog neověří", page.locator(".hero, .card").count() == 0
+           and "dálnic" in question and "pro brýle" in page.locator(".chips").inner_text(), question[:200])
+    c.shot("34-dalnice")
+    with page.expect_response(lambda r: SEARCH.search(r.url) and "drop=usage" in r.url):
+        page.get_by_role("button", name="Hledat bez: na dálnici").click()
+    c.results()
+    c.that("po souhlasu helmy pro brýle", "pro brýle" in page.locator(".chips").inner_text()
+           and page.locator(".chip.removed").count() == 1, page.locator(".chips").inner_text())
+    c.search("bunda", expand=False)
+    toggle = page.locator(".complement-block .link")
+    if toggle.count():
+        c.that("doplňky jsou skryté, dokud o ně zákazník nepožádá", not page.locator(".complements").is_visible())
+        toggle.click()
+        c.that("doplňky po kliknutí, s označením vazby", page.locator(".complements").is_visible()
+               and "Kalhoty" not in page.locator(".hero").inner_text()
+               and "komplet" in page.locator(".complements").inner_text().lower())
+        c.shot("36-doplnky")
+    c.search("Pánská nebo dámská bunda", expand=False)
+    c.that("pohlaví: přirozená otázka bez interního klíče", "gender_choice" not in page.locator(".view").inner_text()
+           and "pánské, nebo dámské" in page.locator(".question").inner_text())
+
+
+def events(c):
+    """0.6.4: local collection is off until the visible opt-in; then shown, opened and rated items are stored."""
+    page = c.page
+    status = lambda: page.evaluate("() => fetch('/next/demo/events/status').then(r => r.json())")
+    page.get_by_role("button", name="Smazat lokální data").click()
+    page.wait_for_timeout(200)
+    c.search("rukavice", expand=False)
+    page.wait_for_timeout(300)
+    c.that("sběr je vypnutý, dokud ho nepovolíte", status()["events"] == 0 and page.locator(".vote").count() == 0)
+    page.get_by_label("Povolit lokální sběr").check()
+    c.search("Mrznou mi prsty na motorce", expand=False)
+    page.locator(".hero .primary").click()
+    page.locator("dialog.detail[open]").wait_for()
+    page.keyboard.press("Escape")
+    page.locator(".hero .vote").first.click()
+    page.locator(".hero .thanks").wait_for()
+    c.shot("35-hodnoceni")
+    page.locator(".show-all").click()
+    page.locator(".grid").wait_for()
+    page.wait_for_timeout(400)
+    c.search("bunda")  # more than one page of verified matches
+    more = page.get_by_role("button", name="Načíst další")
+    if more.count():
+        with page.expect_response(lambda r: "offset=24" in r.url):
+            more.click()
+        page.locator(".view:not([aria-busy])").wait_for()
+        with page.expect_response(lambda r: r.url.endswith("/next/demo/events")) as stored:
+            page.locator(".grid .name").first.click()  # shown by the first page, not the appended one
+        page.locator("dialog.detail[open]").wait_for()
+        page.keyboard.press("Escape")
+        c.that("klik po načtení další stránky patří zobrazení, které výrobek ukázalo", stored.value.status == 202,
+               str(stored.value.status))
+    kinds = status()["by_type"]
+    c.that("uloženo zobrazení, otevření, hodnocení a rozbalení", all(kinds.get(k) for k in
+           ("impression", "click", "feedback", "expand_all")), json.dumps(kinds))
+    page.get_by_role("button", name="Smazat lokální data").click()
+    page.wait_for_timeout(300)
+    c.that("lokální data jdou smazat", status()["events"] == 0)
+    page.get_by_label("Povolit lokální sběr").uncheck()
+
+
 def failures_and_races(c, searches):
     page = c.page
     page.route(SEARCH, lambda route: route.abort())
@@ -403,7 +535,7 @@ def failures_and_races(c, searches):
     page.unroute(SEARCH)
     with page.expect_response(lambda r: SEARCH.search(r.url)):
         page.get_by_role("button", name="Zkusit znovu").click()
-    page.locator(".grid").wait_for()
+    c.results()
     c.that("opakování po chybě", len(c.names()) > 0)
 
     # A slow first answer must not overwrite a newer one, and a repeated Enter sends nothing.
@@ -460,7 +592,14 @@ def run(semantic_on=False, channel=None, db=None, shots=None):
     index = Index.open(db or (demo_db if demo_db.is_file() else knowledge.default_db("synthetic")))
     ranker = adaptive.open_semantic(index) if semantic_on else None
     brand = demo.load_brand()
-    httpd = server.make_server(index, 0, adaptive.Adaptive(index, ranker), brand=brand)
+    event_file = DATA / "events" / "browser-check.jsonl"  # ignored by Git, cleared by the check itself
+    service = adaptive.Adaptive(index, ranker)
+    if index.dataset == knowledge.SYNTHETIC:  # smyšlené vazby, aby šly vidět doplňky
+        rows = recommend.demo_relations(index.products)["relations"]
+        service.relations = {}
+        for row in rows:
+            service.relations.setdefault(row["product"], []).append((row["related"], row["kind"]))
+    httpd = server.make_server(index, 0, service, brand=brand, events=event_file)
     thread = threading.Thread(target=httpd.serve_forever)
     thread.start()
     url = f"http://127.0.0.1:{httpd.server_address[1]}/next/demo"
@@ -497,6 +636,9 @@ def run(semantic_on=False, channel=None, db=None, shots=None):
                                    page.evaluate("() => document.documentElement.dataset.theme") == "dark")
                             c.shot("01-domu")
                             c.audit("domů")
+                            c.search("Hledám boty velikost 44 do 4000 Kč", expand=False)
+                            c.shot("30-doporuceni")
+                            c.audit("doporučení")
                             c.search("nepromokavá bunda do 4000")
                             c.shot("04-vysledky")
                             c.audit("výsledky")
@@ -505,6 +647,9 @@ def run(semantic_on=False, channel=None, db=None, shots=None):
                             c.audit("upřesnění")
                         else:
                             scenarios(c, semantic_on, searches)
+                            recommendation(c)
+                            if name == "desktop":
+                                events(c)
                             failures_and_races(c, searches)
                             keyboard(c)
                             times = [c.search(q) for q in QUERIES * 3]

@@ -120,8 +120,9 @@ COLOR_PATTERNS = (
 )
 # (kind, value, pattern). Negatable targets.
 TARGETS = (
+    # Synthetic first: "z umělé kůže" must never be read as genuine leather (0.6.4 fix).
+    ("material", "synthetic_leather", r"(?:z )?(?:kozenk\w*|umel\w* kuz\w*)"),
     ("material", "genuine_leather", r"(?:z )?(?:prav\w* )?(?:kozen(?:y|a|e|ou|em|ym|ych|eho)|kuze|kuzi)"),
-    ("material", "synthetic_leather", r"kozenk\w*|umel\w* kuz\w*"),
     ("material", "textile", r"textil\w*"),
     ("shell_material", "carbon", r"karbon\w*|carbon\w*"),
     ("gender", "women", r"damsk\w*|pro zen[uy]"),
@@ -137,7 +138,7 @@ TARGETS = (
     ("pinlock_included", True, r"vcetne pinlock\w*|pinlock\w* (?:v baleni|v cene|soucasti(?: baleni)?)"),
     ("pinlock", True, r"pinlock\w*"),
     ("sun_visor", True, r"slunecni (?:clon\w*|stit\w*)"),
-    ("glasses_ready", True, r"(?:na |s |pro )?(?:dioptri\w*(?: bryl\w*)?|nosit\w* (?:dioptrick\w* )?bryl\w*|bryl\w*)"),
+    ("glasses_ready", True, r"(?:na |s |pro )?(?:dioptri\w*(?: bryl\w*)?|nos(?:it|im|ime|i|ite|ivam)\w* (?:dioptrick\w* )?bryl\w*|bryl\w*)"),
     ("bluetooth", True, r"bluetooth\w*"),
     ("breathable", True, r"prodysn\w*|odvetra\w*"),
     ("mesh", True, r"sitovan\w*|sitovin\w*"),
@@ -150,6 +151,12 @@ GARMENTS = frozenset(("jacket", "pants", "gloves", "boots", "suit", "base_layer"
 NEGATOR = r"(?:bez|nechci|krome|mimo|nikoli|nikoliv|neni|nejsou|ne|zadn\w*|(?:jin\w* (?:znack\w* |barv\w* )?nez))"
 # Left unread, these can reverse the meaning of what follows.
 UNRESOLVED_NEGATION = frozenset("bez nechci krome mimo nikoli nikoliv neni nejsou ne nemusi nez".split())
+# Riding situations whose suitability no catalogue fact states (noise, aerodynamics).
+# Read so the customer gets an honest answer, never a verified claim; nothing narrows on them.
+USAGE = (("highway", r"(?:na |pro |po )?dalnic\w*"),)
+# Words between a negated product type and the property the negation really aims at:
+# "nechci rukavice z pravé kůže" excludes leather, not gloves.
+MODIFIER_GAP = re.compile(r" *(?:(?:v|ve|z|ze|s|se|barve|barvy|barvu|barva|znacka|znacky|znacku) +)*")
 # Only these may join two product types into "either of them".
 JOINER = re.compile(r" *(?:(?:a|i|ani|nebo) +)?")
 # Words allowed between a negator and its target.
@@ -398,6 +405,11 @@ def parse(query, vocabulary=Vocabulary()):
             intent_labels.append(label)
             add(kind, value, label)
 
+    for value, pattern in USAGE:
+        found, text = _take(text, pattern)
+        if found:
+            add("usage", value, " ".join(src for _s, _e, src in found))
+
     # Negatable targets are collected with positions before negation is resolved.
     targets = []
     aliases = {}
@@ -428,7 +440,8 @@ def parse(query, vocabulary=Vocabulary()):
         found, remaining = _take(remaining, pattern)
         targets += [(s, e, "category", (key,), src) for s, e, src in found]
     for key, pattern in COLOR_PATTERNS:
-        found, remaining = _take(remaining, pattern)
+        # "v černé barvě": the noun "barva" belongs to the colour it follows.
+        found, remaining = _take(remaining, r"(?:barv\w* )?" + pattern + r"(?: barv\w*)?")
         targets += [(s, e, "color", key, src) for s, e, src in found]
     for kind, value, pattern in TARGETS:
         found, remaining = _take(remaining, pattern)
@@ -443,6 +456,13 @@ def parse(query, vocabulary=Vocabulary()):
         if typed:
             visible = _blank(visible, s, e)
     negated, used = _negated_spans(visible, targets)
+    for index in sorted(negated):
+        # A chain of exactly one negated product type followed by its own property:
+        # the negation belongs to the property ("nechci helmu v černé barvě").
+        if (targets[index][2] == "category" and index - 1 not in negated and index + 1 < len(targets)
+                and index + 1 not in negated and targets[index + 1][2] not in ("category", "water")
+                and MODIFIER_GAP.fullmatch(visible[targets[index][1]:targets[index + 1][0]])):
+            negated = (negated - {index}) | {index + 1}
     for start, end in used:
         remaining = _blank(remaining, start, end)
 

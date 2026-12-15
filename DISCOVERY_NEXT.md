@@ -1,4 +1,4 @@
-# SOCIAI Discovery Next 0.6.3 – lokální experiment
+# SOCIAI Discovery Next 0.6.4 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
@@ -6,6 +6,35 @@ Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř použív
 Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka, `research/IMPLEMENTATION_0.6.1.md` a `0.6.2.md`.
 Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
 Větev 0.6.3: `dev/discovery-next-0.6.3` (checkpoint commitnut a pushnut ke kontrole CTO, nemergnuto; výkon 70k na síti zbývá změřit); `research/REPORT_0.6.3.md`. Větev 0.6.2 je commitnutá (`81deb89`) a pushnutá, draft PR #10, nemergnuto. Výchozí cesta zůstává **jen pravidla**.
+
+## Spuštění 0.6.4 – doporučení, lokální sběr interakcí (Windows PowerShell)
+
+Jen smyšlená data a jen 127.0.0.1. Nic se nenasazuje, nic se neposílá ven, žádný model navíc (BGE-M3 vypnutý).
+
+```powershell
+cd C:\Users\onlyf\SOCIAI-Search
+git switch dev/discovery-next-0.6.4
+$env:SOCIAI_NEXT = "1"
+# základ: doporučení + 2 alternativy, „Zobrazit všech N výsledků“
+python -m discovery_next.server --demo --db data/discovery-next/synthetic-demo-v3.sqlite3
+# volitelně: lokální sběr interakcí (vypnutý, dokud ho na stránce nezaškrtnete) a smyšlené vazby pro doplňky
+python -m discovery_next.recommend
+python -m discovery_next.server --demo --events --relations data/discovery-next/relations-demo.json --db data/discovery-next/synthetic-demo-v3.sqlite3
+```
+Otevřete http://127.0.0.1:8791/next/demo. Sběr: dole na stránce „Povolit lokální sběr“ (po každém načtení stránky je znovu vypnutý),
+„Smazat lokální data“ vše smaže. Události leží v `data\discovery-next\events\local-events.jsonl` (mimo Git, 7 dní, max. 5 000).
+Bez `--events` stránka sběr nenabízí a server zápis odmítne (405).
+
+Offline experiment řazení (nikdy živě, nikdy automaticky):
+```powershell
+python -m discovery_next.learning replay                       # simulace: základ vs. kandidát
+python -m discovery_next.learning build --out data/discovery-next/experiment.json   # z lokálních událostí
+python -m discovery_next.server --demo --experimental-ranking data/discovery-next/experiment.json --db data/discovery-next/synthetic-demo-v3.sqlite3
+python -m discovery_next.learning clear                        # smazat lokální události
+```
+Návrat zpět = spustit server bez `--experimental-ranking`. Kontroly: `python -m discovery_next.eval_064` (10 vět vlastníka),
+`python -m discovery_next.browser_check --channel msedge` (snímky v `data\discovery-next\screenshots\rules\`, mimo Git).
+Podrobnosti: `research/REPORT_0.6.4.md`.
 
 ## Spuštění 0.6.0 (Windows PowerShell, ze složky repozitáře)
 
