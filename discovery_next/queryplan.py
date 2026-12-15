@@ -127,6 +127,7 @@ TARGETS = (
     ("gender", "women", r"damsk\w*|pro zen[uy]"),
     ("gender", "men", r"pansk\w*|pro muz[e]?"),
     ("gender", "kids", r"detsk\w*|pro det[i]?"),
+    ("gender", "unisex", r"unisex\w*"),
     ("season", "winter", r"zimni\w*|na zimu"),
     ("season", "summer", r"letni\w*|na leto"),
     ("insulated", True, r"zateplen\w*|tepl(?:y|a|e|ou)"),
@@ -153,7 +154,7 @@ UNRESOLVED_NEGATION = frozenset("bez nechci krome mimo nikoli nikoliv neni nejso
 JOINER = re.compile(r" *(?:(?:a|i|ani|nebo) +)?")
 # Words allowed between a negator and its target.
 BRIDGE = r"(?:(?:v|ve|z|ze|barve|barvy|barvu|barva|znacka|znacky|znacku|zadn\w*) )*"
-WATER = re.compile(r"(?:i )?(?:kdyz|az|at) (?:prsi|leje)|(?:do )?(?:dest[ei]?\w*)|(?:na )?prsi|prset|nepromok\w*|nepromoc\w*|nezmok\w*|"
+WATER = re.compile(r"(?:i )?(?:kdyz|az|at) (?:prsi|leje)|(?:do |proti |pred )?(?:dest[ei]?\w*)|(?:na )?prsi|prset|nepromok\w*|nepromoc\w*|nezmok\w*|"
                    r"promok\w*|promaca\w*|vodotesn\w*|vodeodol\w*|vodoodol\w*|waterproof|water[ -]?resist\w*")
 ECE_EXACT = re.compile(r"(?:(?:un )?ece[ -]?(?:r[ -]?)?)?22[.,\-]0([56])")
 EN_EXACT = re.compile(r"en[ -]?(17092|13594|13634|1621)(?:-(\d))?(?::\d{4})?"
@@ -188,7 +189,7 @@ MAKES = (("yamah", "Yamaha"), ("hond", "Honda"), ("kawasaki", "Kawasaki"), ("suz
 # A vehicle makes part choice safety relevant; only exact fitment rows confirm anything.
 VEHICLE = re.compile(r"\b(?:yamah\w*|hond[auy]|kawasaki|suzuki|ktm|ducati|bmw|triumph\w*|aprili\w*|harley\w*|"
                      r"husqvarn\w*|benelli|cf ?moto|kymco|piaggio|vespa|jawa|simson|mt[ -]?0?\d|cb[ -]?\d{3}\w*)\b")
-PRICE = re.compile(r"\b(do|max|maximalne|nejvyse|pod|od|nad|alespon|minimalne) "
+PRICE = re.compile(r"\b(do|max|maximalne|nejvyse|pod|od|nad|alespon|minimalne) (?:za )?"
                    r"(\d{1,3}(?:[ .]\d{3})+|\d+(?:[.,]\d+)?)(?![\d])( ?(?:tisic\w*|tis|k)\b)?( ?(?:kc|czk|korun\w*)\b)?"
                    r"(?! *(?:kg|g|gramu|gram|cm|mm|km|db|l|w|ah|eur\w*|usd|dolar\w*)\b)")
 SIZE = re.compile(r"\b(?:velikost\w*|vel\.?)\s*(xxxl|xxl|3xl|2xl|xl|xs|s|m|l|[34]\d|5\d|6\d)\b|\b(xxxl|xxl|3xl|2xl|xl|xs)\b")
@@ -204,7 +205,43 @@ motorce motorku motorky motorkarskou motorkarska motorkarske motorkarsky na najd
 nejake nejaky nejakou porad poradit poradte potrebovala potreboval potrebuju potrebuji pro prosim s se
 shanim ukaz ukazte v ve z za si jezdim jezdime jezdit jedu jezdi ktera ktere ktery kterou bych byste
 rad rada novou novy nove vas jake jaky jaka zajima sehnat koupit kupit den muj moji moje mou svou jako
-nejlepe hledame tak chodim chodime""".split())
+nejlepe hledame tak chodim chodime jakakoli jakakoliv jakekoli jakekoliv jakykoli jakykoliv
+jakoukoli jakoukoliv budu""".split())
+
+
+# "pánská nebo dámská": a choice the customer has to make, never "both" and never "either".
+GENDER_OR = re.compile(r" *,? *(?:nebo|ci) *")
+# Text after " – " is the customer's answer to our question (see Adaptive.clarify).
+ANSWER = " – "
+
+
+def _genders(genders, text, remaining, add, answer_at=-1):
+    """Adds the stated genders; returns `remaining` without the words of a read choice.
+
+    One value: that gender. Two or more joined only by "nebo"/"či": a gender_choice the
+    service asks about, unless one of them follows ANSWER (the customer's answer). Any
+    other combination keeps one strict requirement per value, so nothing is relaxed."""
+    if not genders:
+        return remaining
+    values = tuple(dict.fromkeys(g[0] for g in genders))
+    if len(values) == 1:
+        add("gender", values[0], " ".join(g[3] for g in genders))
+        return remaining
+    asked = [g for g in genders if answer_at < 0 or g[1] < answer_at]
+    answer = [g for g in genders if 0 <= answer_at <= g[1]]
+    options = tuple(dict.fromkeys(g[0] for g in asked))
+    choice = len(options) > 1 and all(GENDER_OR.fullmatch(text[a[2]:b[1]]) for a, b in zip(asked, asked[1:]))
+    if choice and len(answer) == 1 and answer[0][0] in options:
+        add("gender", answer[0][0], answer[0][3])
+    elif choice and not answer:
+        add("gender_choice", options, " nebo ".join(g[3].strip() for g in asked))
+    else:
+        for value, _start, _end, source in genders:
+            add("gender", value, source)
+        return remaining
+    for a, b in zip(asked, asked[1:]):
+        remaining = _blank(remaining, a[2], b[1])  # the joining "nebo"/"či"
+    return remaining
 
 
 def _blank(text, start, end):
@@ -241,13 +278,20 @@ def _negated_spans(text, targets):
     return negated, used
 
 
-def parse(query, vocabulary=Vocabulary()):
-    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
-        raise ValueError("Dotaz musí mít 1–500 znaků.")
+def _prepare(query):
     text = textnorm.norm(query).replace("€", " eur ").replace("$", " usd ")
     text = " " + re.sub(r"[^\w.,\-/°+ ]", " ", text) + " "
     text = re.sub(r"(?<!\d)[.,]|[.,](?!\d)", " ", text)
-    text = " " + language.normalize(text.strip()) + " "
+    return " " + language.normalize(text.strip()) + " "
+
+
+def parse(query, vocabulary=Vocabulary()):
+    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
+        raise ValueError("Dotaz musí mít 1–500 znaků.")
+    text = _prepare(query)
+    head, separator, _tail = query.rpartition(ANSWER)
+    # Where the customer's answer starts in `text`; the same steps keep positions aligned.
+    answer_at = len(_prepare(head)) - 1 if separator and head.strip() else -1
     read = " ".join(text.split())
     requirements, identifiers, terms = [], [], []
     sort, vehicle, fit, intent_labels, intent_category = "relevance", "", (), [], None
@@ -412,7 +456,7 @@ def parse(query, vocabulary=Vocabulary()):
         if not JOINER.fullmatch(text[first[1]:second[0]]):
             add("relation", "vztah výrobků " + first[4].strip() + " a " + second[4].strip(), "vztah")
             break
-    positive = {}
+    positive, genders = {}, []
     for index, (start, end, kind, value, source) in enumerate(targets):
         no = index in negated
         if kind == "category":
@@ -425,6 +469,8 @@ def parse(query, vocabulary=Vocabulary()):
                 add(kind, value, source, True)
             else:
                 positive.setdefault(kind, []).append((value, start, end, source))
+        elif kind == "gender" and not no:
+            genders.append((value, start, end, source))
         elif kind in ("material", "shell_material", "gender", "season"):
             add(kind, value, source, no)
         elif kind == "mesh_word":
@@ -438,6 +484,7 @@ def parse(query, vocabulary=Vocabulary()):
                 add("unread", "mesh (látka, nebo síť interkomu)", source)
         else:
             add(kind, not no, source)
+    remaining = _genders(genders, text, remaining, add, answer_at)
     for kind, entries in positive.items():
         values = tuple(sorted({v for v, *_ in entries}))
         joined = all(re.fullmatch(r" *nebo *", text[a[2]:b[1]]) for a, b in zip(entries, entries[1:]))

@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-14. Current development line: Discovery Next 0.6.1 on dev/discovery-next-0.6.1 (pushed for independent CTO review, not merged); legacy preview 0.4.9 compositional needs awaits browser retest; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-15. Current development line: Discovery Next 0.6.2 on dev/discovery-next-0.6.2 (uncommitted, awaiting CTO review); 0.6.1 on dev/discovery-next-0.6.1 (pushed, not merged); legacy preview 0.4.9 compositional needs awaits browser retest; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
@@ -14,6 +14,8 @@ Updated 2026-12-14. Current development line: Discovery Next 0.6.1 on dev/discov
 | 1.0 | Commercial SaaS | Tenant isolation, authentication, quotas, billing, monitoring, backups and recovery, documented deployment |
 
 Tool sequence: Git/Python first, GitHub CLI if useful; Codex for local coding and testing after baseline. Evaluate Docker and Typesense at 0.3; BGE-M3 via Ollama after checking local GPU capacity. PostgreSQL for structured multi-tenant data/fitment when architecture requires it; Playwright for browser testing (already used optionally for local visual demo). No new paid tools until a concrete blocker; API usage optional and separately billed. Benchmark before selecting paid hosting. Claude Code optional independent review. No production latency or capacity claims without measurement.
+
+0.6.2 (branch dev/discovery-next-0.6.2, uncommitted): relevance-first evaluation on fresh frozen TEST062; rules-only stays default (77/96 vs 0.6.1 75/96, BGE-M3 opt-in 75/96); gender OR asks; Typesense HNSW matches exact cosine on ≤2,000 synthetic products but adds no end-to-end gain there; bounded BM25 cache; typo-index reload leak fixed. Open: anti-fog complaint intent, 70k load smoke and semantic HTTP latency (not run, low memory), seller judgments, authorized catalogue, 70k vectors (owner approval). See research/REPORT_0.6.2.md.
 
 0.6.1 (branch dev/discovery-next-0.6.1, pushed for independent CTO review, not merged): performance engine with byte-identical answers to the 0.6.0 full scan; 70k products, 10 concurrent, cache off, 1 process on the test laptop (AC): p95 223/211 ms (0.6.0: 1,052/1,067 ms); exact gender policy; tenant generation coherence. Open: 50+ concurrent on one process, server hardware, representative authorized catalogue, seller judgments. See research/REPORT_0.6.1.md.
 

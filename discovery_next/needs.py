@@ -4,6 +4,8 @@ A need is read only when every unread word belongs to a slot (body part,
 problem) or to harmless context. Anything else stays unread and mandatory.
 """
 import re
+import threading
+import weakref
 from dataclasses import replace
 
 import discovery as d
@@ -17,7 +19,9 @@ BODY = need_parser.BODY
 BODY_CATEGORY = {"hands": "gloves", "feet": "boots", "neck": "neck_warmer"}
 COLD = (need_parser.COLD_PROBLEM,
         re.compile(r"\b(?:proti (?:zime|chladu|mrazu)|studi|studeji|studen\w*|chlad\w*|mraz\w*|zima|zimu|zime)\b"))
-WET = re.compile(r"\b(?:ne)?(?:zmok\w*|mokr\w*|promac\w*)\b")
+WET = re.compile(r"\b(?:ne)?(?:zmok\w*|mokr\w*|mokn\w*|promac\w*)\b")
+# Covered by trousers or by a rain suit; which one is the customer's choice (0.6.2).
+CROTCH = re.compile(r"\b(?:rozkrok\w*|zadek|zadku)\b")
 HEAT = re.compile(r"\b(?:(?:ne)?(?:potim|poti|potit|potily|potilo|zpotim|propotim)|propocen\w*|zpocen\w*|"
                   r"horko|horku|vedro|vedru)\b")
 CONTEXT = need_parser.CONTEXT | queryplan.FILLER
@@ -63,18 +67,30 @@ class _Near:
         return found
 
 
+# id(vocabulary) -> (weak reference to it, its typo index). The entry goes away with its
+# vocabulary, so a replaced tenant generation does not keep its index alive (0.6.2).
 _NEAR = {}
+_NEAR_LOCK = threading.Lock()
+
+
+def _forget(key, ref):
+    with _NEAR_LOCK:
+        if key in _NEAR and _NEAR[key][0] is ref:
+            del _NEAR[key]
 
 
 def _near(vocabulary):
-    key = id(vocabulary.names)
+    key = id(vocabulary)
     cached = _NEAR.get(key)
-    if cached is None or cached[0] is not vocabulary.names:
+    if cached is None or cached[0]() is not vocabulary:
         words = frozenset(LEXICON) | {w for w in vocabulary.names if w.isalpha() and len(w) >= 5} | {
             w for w in language.SLOVAK if len(w) >= 5}
-        if len(_NEAR) > 16:
-            _NEAR.clear()
-        cached = _NEAR[key] = (vocabulary.names, _Near(words))
+        ref = weakref.ref(vocabulary, lambda ref, key=key: _forget(key, ref))
+        cached = (ref, _Near(words))
+        with _NEAR_LOCK:
+            if len(_NEAR) > 16:
+                _NEAR.clear()
+            _NEAR[key] = cached
     return cached[1]
 
 
@@ -109,6 +125,8 @@ def read(query, plan, chosen=False):
     if not unread:
         return None
     parts, rest = need_parser.body_parts(text)
+    if CROTCH.search(rest):
+        parts, rest = set(parts) | {"crotch"}, CROTCH.sub(" ", rest)
     said = {kind: " ".join(m[0] for p in patterns for m in p.finditer(rest))
             for kind, patterns in (("cold", COLD), ("wet", (WET,)), ("heat", (HEAT,)))}
     cold, wet, heat = said["cold"], said["wet"], said["heat"]
@@ -129,6 +147,10 @@ def read(query, plan, chosen=False):
         return None
     if len(parts) > 1:
         return "ask", "Hledáte vybavení pro víc částí těla. Kterou chcete vyřešit nejdřív?", ()
+    if "crotch" in parts:
+        if not (chosen and plan.categories in (("pants",), ("rainwear",))):
+            return "ask", "Myslíte kalhoty, nebo pláštěnku?", ("pants", "rainwear")
+        parts = set()
     if "legs" in parts:
         if not (chosen and plan.categories in (("pants",), ("boots",))):
             return "ask", "Myslíte kalhoty, nebo boty?", ("pants", "boots")

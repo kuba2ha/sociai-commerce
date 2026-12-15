@@ -77,7 +77,9 @@ class Truth:
         if "code" in e and pid != e["code"]:
             return False
         color = _norm(f["color"]) if isinstance(f.get("color"), str) else None
-        if "color" in e and color not in (e["color"], COLOR_WORDS.get(e["color"])):
+        wanted = e.get("color", ())
+        wanted = wanted if isinstance(wanted, tuple) else (wanted,)  # A tuple means any of these (0.6.2).
+        if "color" in e and not any(color in (w, COLOR_WORDS.get(w)) for w in wanted):
             return False
         if "not_color" in e:
             banned = e["not_color"] if isinstance(e["not_color"], tuple) else (e["not_color"],)

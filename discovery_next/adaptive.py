@@ -23,7 +23,7 @@ from pathlib import Path
 import discovery as d
 import hybrid_lab
 import requirement_guard
-from . import VERSION, knowledge, labels, needs, queryplan, semantic, textnorm
+from . import VERSION, knowledge, labels, language, needs, queryplan, semantic, textnorm
 from . import search as search_module
 
 SCHEMA = "adaptive-1"
@@ -44,7 +44,7 @@ LABELS = {
     "oil_filter": ("olejový filtr", "olejový filtr"), "battery": ("baterii", "baterie"),
 }
 # Structured requirements already carry these requirement_guard labels.
-GUARD_CARRIES = {"material": "materiál", "shell_material": "materiál", "gender": "určení",
+GUARD_CARRIES = {"material": "materiál", "shell_material": "materiál", "gender": "určení", "gender_choice": "určení",
                  "color": "barva", "water": "ochrana proti vodě", "heated": "vlastnost",
                  "certification": "certifikace", "certification_min": "certifikace"}
 # Conditions a customer may switch off by hand. Certification and vehicle are safety relevant.
@@ -54,6 +54,8 @@ REMOVABLE = frozenset((
     "pinlock_ready", "pinlock_included", "sun_visor", "glasses_ready", "bluetooth", "mesh", "mesh_network",
     "riders_min", "anti_fog",
 ))
+# Words that place a query in the motorcycle domain whatever the rest says (0.6.2).
+DOMAIN = re.compile(r"\b(?:moto\w*|jezd\w*|jizd\w*|vyjizd\w*|spolujezd\w*)\b")
 # Product types a rain or cold need can point to; asked when the query names none.
 WEATHER_FAMILIES = ("jacket", "pants", "gloves", "boots", "rainwear")
 RIDER_COUNTS = (2, 3, 4, 6)
@@ -170,6 +172,9 @@ def members(family):
 
 
 class Adaptive:
+    # 0.6.2: the model may not refuse a query that names riding or motorcycles (DOMAIN).
+    domain_guard = True
+
     def __init__(self, index, ranker=None):
         self.index, self.semantic = index, ranker
         self.products = {p["id"]: p for p in index.products}
@@ -238,6 +243,8 @@ class Adaptive:
             return self.reply("ambiguous_intent", plan, corrections,
                               "Ceny v katalogu jsou v korunách. Částku v jiné měně nepřevádíme, kurz by byl odhad.",
                               question="Jakou nejvyšší cenu v korunách máte na mysli?")
+        if "gender_choice" in kinds:
+            return self.gender_choice(query, plan, corrections)
         if "riders_unknown" in kinds:
             options = []
             for count in RIDER_COUNTS:
@@ -251,6 +258,25 @@ class Adaptive:
                               "Interkom vybereme podle toho, kolik jezdců má spojit.",
                               question="Kolik vás pojede celkem, včetně vás?", suggestions=options)
         return None
+
+    def gender_choice(self, query, plan, corrections):
+        """ "pánská nebo dámská": one short question. Never both at once, never relaxed.
+
+        Each button sends the customer's words plus their answer after queryplan.ANSWER;
+        it is offered only when that exact follow-up shows verified products."""
+        values = next(r.value for r in plan.requirements if r.kind == "gender_choice")
+        names = [labels.GENDER.get(v, v) for v in values]
+        options = []
+        for value, name in zip(values, names):
+            follow = f"{query.rstrip(' .?!')}{queryplan.ANSWER}{name}"
+            public, _internal = self.respond(follow, 1, rank=False)
+            if public["total_confirmed"]:
+                options.append({"label": name.capitalize(), "query": follow, "choose": "", "drop": [],
+                                "confirmation": "", "verified_count": public["total_confirmed"],
+                                "answer": name.capitalize() + " provedení"})
+        return self.reply("ambiguous_intent", plan, corrections,
+                          "Výrobky se liší podle určení. Obojí najednou nehledáme, aby výběr seděl.",
+                          question="Hledáte " + ", nebo ".join(names) + " provedení?", suggestions=options)
 
     def weather(self, query, plan, corrections, state):
         """A rain or cold need without a product type: ask which garment, never guess."""
@@ -558,6 +584,11 @@ class Adaptive:
         families = self.semantic.families(scores)
         internal["families"] = [{"family": f, "cosine": round(s, 4)} for f, s in families[:3]]
         if not families or ranked[0][1] < self.semantic.calibration["reject_below"]:
+            if self.domain_guard and DOMAIN.search(language.normalize(textnorm.norm(query))):
+                # 0.6.2: a low similarity never tells a rider "we do not sell that"; ask instead.
+                internal["fallback"] = "low_similarity_in_domain"
+                return self.reply("ambiguous_intent", plan, corrections, "Nejsme si jistí, co přesně potřebujete.",
+                                  question="Jaký typ výrobku hledáte? Například helmu, bundu, rukavice nebo interkom.")
             return self.reply("out_of_domain", plan, corrections,
                               "K tomuhle jsme v sortimentu nic nenašli. Nabízíme vybavení pro motorkáře.",
                               question="Hledáte něco na motorku? Napište prosím typ výrobku.")

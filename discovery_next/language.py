@@ -38,6 +38,8 @@ SLOVAK = {
     "farba": "barva", "farby": "barvy", "panske": "panske", "zateplene": "zateplene", "vyhrievane": "vyhrivane",
     "doplnky": "doplnky", "skladu": "skladu", "rukaviciach": "rukavicich", "pohodlne": "pohodlne",
     "dobry": "dobry", "som": "jsem", "mam": "mam", "mate": "mate", "korun": "korun",
+    # 0.6.2: connective, "during the ride" and the dative of rain.
+    "alebo": "nebo", "pocas": "behem", "jazdy": "jizdy", "dazdu": "desti", "sa": "se",
 }
 NUMBERS = {"jeden": 1, "jedna": 1, "jednoho": 1, "dva": 2, "dve": 2, "dvou": 2, "dvema": 2, "dvoch": 2,
            "dvoma": 2, "tri": 3, "trech": 3, "tremi": 3, "troch": 3, "troma": 3, "ctyri": 4, "ctyr": 4,
@@ -87,6 +89,7 @@ COUNTS = (
     (re.compile(r"\bve (dvou|trech|ctyrech|peti)\b"),
      lambda m: {"dvou": 2, "trech": 3, "ctyrech": 4, "peti": 5}[m[1]]),
 )
+BARE_COUNT = re.compile(r"\bpro (" + NUMBER + r")\b(?! *(?:\d{3}|tisic\w*|tis|kc|korun\w*|eur\w*|[.,]\d))")
 GROUP = re.compile(r"\b(?:(?:se|s|so) (?:(?:svymi|mymi|moji) )?" + MANY + r"|(?:cel\w* )?(?:parta|partou|partu|parte)|skupin\w*)\b")
 FOG = re.compile(r"\b(?:ne)?(?:za)?(?:mlz\w*|rosi\w*|hmli\w*)\b|\bproti (?:mlzeni|mlze|zamlzeni)\b|"
                  r"\banti ?fog\w*")
@@ -112,6 +115,12 @@ def intents(text):
                 riders = count(m)
                 spans.append((m.start(), m.end()))
                 break
+        if riders is None and word:
+            # "interkom pro dva": a bare count belongs to the intercom only when it is named (0.6.2).
+            m = BARE_COUNT.search(text)
+            if m and number(m[1]):
+                riders = number(m[1])
+                spans.append((m.start(), m.end()))
         group = GROUP.search(text)
         ride = RIDE.search(text)
         # Talking alone is not an intercom; talking to someone on the bike is.

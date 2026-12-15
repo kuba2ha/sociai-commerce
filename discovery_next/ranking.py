@@ -18,6 +18,9 @@ K1, B = 1.2, 0.75
 RRF_K = 60
 # Cached shares, counted as (word, product) pairs; about 100 bytes each at most.
 CONTRIBUTION_PAIRS = 1_000_000
+# Cached words (shares and one-word keys together). A word with no products still costs
+# one entry and one pair, so unknown words cannot grow the cache without limit (0.6.2).
+CONTRIBUTION_ENTRIES = 50_000
 FIELDS = (("name", 3), ("name_alt", 3), ("brand", 2), ("model", 2), ("description", 1))
 # A negator is not something to look for.
 STOP = queryplan.FILLER | queryplan.UNRESOLVED_NEGATION
@@ -72,6 +75,20 @@ class BM25:
                 self.postings.setdefault(token, {})[p["id"]] = count
         self.average = sum(self.lengths.values()) / len(self.lengths) if self.lengths else 0.0
         self._contributions, self._cached_pairs, self._lock = {}, 0, threading.Lock()
+        self.max_pairs, self.max_entries = CONTRIBUTION_PAIRS, CONTRIBUTION_ENTRIES
+        self.cache_resets = 0
+
+    def _remember(self, key, found):
+        """Keeps a computed value within both bounds. Only memoises: scores never depend on it."""
+        cost = max(1, len(found))
+        with self._lock:
+            if key in self._contributions or cost > self.max_pairs:
+                return
+            if self._cached_pairs + cost > self.max_pairs or len(self._contributions) >= self.max_entries:
+                self._contributions, self._cached_pairs = {}, 0  # Bounded memory; rebuilt on demand.
+                self.cache_resets += 1
+            self._contributions[key] = found
+            self._cached_pairs += cost
 
     def contributions(self, word):
         """{product id: this word's share of the score}; the index never changes, so it is kept."""
@@ -83,12 +100,7 @@ class BM25:
             for pid, count in postings.items():
                 norm = count + K1 * (1 - B + B * self.lengths[pid] / self.average)
                 found[pid] = idf * count * (K1 + 1) / norm
-            with self._lock:
-                if self._cached_pairs + len(found) > CONTRIBUTION_PAIRS:
-                    self._contributions, self._cached_pairs = {}, 0  # Bounded memory; rebuilt on demand.
-                if len(found) <= CONTRIBUTION_PAIRS and word not in self._contributions:
-                    self._contributions[word] = found
-                    self._cached_pairs += len(found)
+            self._remember(word, found)
         return found
 
     def ranked(self, word):
@@ -97,12 +109,7 @@ class BM25:
         found = self._contributions.get(key)
         if found is None:
             found = {pid: -round(value, 6) for pid, value in self.contributions(word).items()}
-            with self._lock:
-                if self._cached_pairs + len(found) > CONTRIBUTION_PAIRS:
-                    self._contributions, self._cached_pairs = {}, 0
-                if len(found) <= CONTRIBUTION_PAIRS and key not in self._contributions:
-                    self._contributions[key] = found
-                    self._cached_pairs += len(found)
+            self._remember(key, found)
         return found
 
     def scores(self, words, among=None):
