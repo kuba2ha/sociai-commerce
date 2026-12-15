@@ -1,11 +1,11 @@
-# SOCIAI Discovery Next 0.6.2 – lokální experiment
+# SOCIAI Discovery Next 0.6.3 – lokální experiment
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
 (BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
 Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka, `research/IMPLEMENTATION_0.6.1.md` a `0.6.2.md`.
 Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
-Větev 0.6.2: `dev/discovery-next-0.6.2`, necommitnuto, čeká na kontrolu CTO. Výchozí cesta zůstává **jen pravidla**.
+Větev 0.6.3: `dev/discovery-next-0.6.3` (checkpoint commitnut a pushnut ke kontrole CTO, nemergnuto; výkon 70k na síti zbývá změřit); `research/REPORT_0.6.3.md`. Větev 0.6.2 je commitnutá (`81deb89`) a pushnutá, draft PR #10, nemergnuto. Výchozí cesta zůstává **jen pravidla**.
 
 ## Spuštění 0.6.0 (Windows PowerShell, ze složky repozitáře)
 
@@ -94,7 +94,7 @@ náhodný klíč, `--data-dir /tmp`), ne nad sdílenou instancí; skript vytvoř
 ### Naměřeno 0.6.2 (relevance, vektory)
 
 Podrobně `research/REPORT_0.6.2.md`. Zmrazený TEST062 (96): pravidla 77/96 (0.6.1: 75), otázky 9/11, 0 porušení,
-2 falešná potvrzení (záměr „mlžení“ u stížnosti). BGE-M3 75/96, proto zůstává vypnutý. HNSW v Typesense ≈ přesný kosinus
+2 falešná potvrzení (záměr „mlžení“ u stížnosti; opraveno v 0.6.3). BGE-M3 75/96, proto zůstává vypnutý. HNSW v Typesense ≈ přesný kosinus
 (recall@10 ≥ 0,989). Výkon 70k a sémantické HTTP v 0.6.2 nezměřeny (málo RAM).
 
 ### Naměřeno 0.6.1 (výkon)

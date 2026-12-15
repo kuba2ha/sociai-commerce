@@ -137,7 +137,7 @@ TARGETS = (
     ("pinlock_included", True, r"vcetne pinlock\w*|pinlock\w* (?:v baleni|v cene|soucasti(?: baleni)?)"),
     ("pinlock", True, r"pinlock\w*"),
     ("sun_visor", True, r"slunecni (?:clon\w*|stit\w*)"),
-    ("glasses_ready", True, r"(?:na |s |pro )?(?:dioptri\w*(?: bryl\w*)?|bryl\w*)"),
+    ("glasses_ready", True, r"(?:na |s |pro )?(?:dioptri\w*(?: bryl\w*)?|nosit\w* (?:dioptrick\w* )?bryl\w*|bryl\w*)"),
     ("bluetooth", True, r"bluetooth\w*"),
     ("breathable", True, r"prodysn\w*|odvetra\w*"),
     ("mesh", True, r"sitovan\w*|sitovin\w*"),

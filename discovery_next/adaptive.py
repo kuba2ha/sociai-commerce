@@ -171,6 +171,27 @@ def members(family):
     return knowledge.HELMETS if family == "helmet" else (family,)
 
 
+# 0.6.3 customer intent: a described problem with an owned product is asked about first.
+COMPLAINTS = {
+    "fog": {"drop": "anti_fog", "answer": "chci novou helmu, ve které se plexi nemlží", "short": "chci novou, ve které se plexi nemlží",
+            "label": "Hledám novou helmu, ve které se plexi nemlží",
+            "message": "Popisujete mlžení plexi u helmy, kterou už máte. Výměnu helmy rovnou nenabízíme.",
+            "question": "Hledáte novou helmu, nebo řešíte tu, kterou už máte? Pokud ji máte, napište značku a model.",
+            "confirmation": "Ukážeme helmy, u kterých katalog uvádí Pinlock v balení. Že se plexi nikdy nezamlží, "
+                            "nezaručujeme."},
+    "wet_gloves": {"drop": "water", "answer": "chci nové nepromokavé rukavice", "short": "chci nové nepromokavé",
+                   "label": "Hledám nové nepromokavé rukavice",
+                   "message": "Popisujete, že vám rukavice, které už máte, propouštějí vodu. Výměnu rovnou nenabízíme.",
+                   "question": "Hledáte nové rukavice, nebo řešíte ty, které už máte? Pokud je máte, napište značku a model.",
+                   "confirmation": "Ukážeme rukavice, u kterých katalog uvádí vodotěsnost."},
+    "glasses": {"drop": "glasses_ready", "answer": "chci novou helmu, do které se vejdou brýle", "short": "chci novou",
+                "label": "Hledám novou helmu pro brýle",
+                "message": "Popisujete tlak brýlí v helmě, kterou už máte. Výměnu helmy rovnou nenabízíme.",
+                "question": "Hledáte novou helmu, nebo řešíte tu, kterou už máte? Pokud ji máte, napište značku a model.",
+                "confirmation": "Ukážeme helmy, u kterých katalog uvádí přípravu pro brýle. Pohodlí závisí i na tvaru brýlí a hlavy."},
+}
+
+
 class Adaptive:
     # 0.6.2: the model may not refuse a query that names riding or motorcycles (DOMAIN).
     domain_guard = True
@@ -243,6 +264,8 @@ class Adaptive:
             return self.reply("ambiguous_intent", plan, corrections,
                               "Ceny v katalogu jsou v korunách. Částku v jiné měně nepřevádíme, kurz by byl odhad.",
                               question="Jakou nejvyšší cenu v korunách máte na mysli?")
+        if "complaint" in kinds:
+            return self.complaint(query, plan, corrections)
         if "gender_choice" in kinds:
             return self.gender_choice(query, plan, corrections)
         if "riders_unknown" in kinds:
@@ -258,6 +281,28 @@ class Adaptive:
                               "Interkom vybereme podle toho, kolik jezdců má spojit.",
                               question="Kolik vás pojede celkem, včetně vás?", suggestions=options)
         return None
+
+    def complaint(self, query, plan, corrections):
+        """A problem with a product the customer already owns. Ask; never replace it unasked.
+
+        The one button runs the customer's own words plus an explicit purchase answer, so
+        budget, colour and exclusions stay. It is offered only when that follow-up shows
+        verified products. No compatibility or cure is claimed."""
+        kind = next(r.value for r in plan.requirements if r.kind == "complaint")
+        topic = COMPLAINTS[kind]
+        # The symptom is not a wish: drop what it alone produced (glasses_ready from "brýle").
+        keep = tuple(r for r in plan.requirements if r.kind != topic["drop"])
+        plan = replace(plan, requirements=keep)
+        # A second product noun would read as a relation between two products.
+        follow = f"{query.rstrip(' .?!')}{queryplan.ANSWER}{topic['short'] if plan.categories else topic['answer']}"
+        public, _internal = self.respond(follow, 1, rank=False)
+        options = []
+        if public["total_confirmed"]:
+            options.append({"label": topic["label"], "query": follow, "choose": "", "drop": [],
+                            "confirmation": topic["confirmation"], "verified_count": public["total_confirmed"],
+                            "answer": topic["label"]})
+        return self.reply("ambiguous_intent", plan, corrections, topic["message"], question=topic["question"],
+                          suggestions=options)
 
     def gender_choice(self, query, plan, corrections):
         """ "pánská nebo dámská": one short question. Never both at once, never relaxed.
@@ -282,7 +327,7 @@ class Adaptive:
         """A rain or cold need without a product type: ask which garment, never guess."""
         if any(r.kind == "anti_fog" for r in plan.requirements):
             options = self.options(["helmet"], query)
-            return self.reply("ambiguous_intent", plan, corrections, "Mlžení plexi spolehlivě řeší Pinlock v balení helmy.",
+            return self.reply("ambiguous_intent", plan, corrections, "V katalogu umíme ověřit jen to, zda je Pinlock součástí balení helmy. Zamlžování plexi tím za všech podmínek zaručit nelze.",
                               question="Hledáte novou helmu, ve které se plexi nemlží?" if options
                               else "Jaký typ výrobku hledáte?", suggestions=options, state=state)
         options = self.options([f for f in WEATHER_FAMILIES], query)
@@ -419,13 +464,13 @@ class Adaptive:
         for source, group in (("query", plan.requirements), ("filter", extra)):
             out += [{"key": r.label(), "label": labels.requirement(r, self.brand_names), "source": source,
                      "removable": source == "filter" or r.kind in REMOVABLE}
-                    for r in group if r.kind not in ("unread", "negation", "relation")]
+                    for r in group if r.kind not in ("unread", "negation", "relation", "complaint")]
         return out
 
     def reply(self, status, plan, corrections, message, question="", suggestions=(), results=(),
               total=0, notices=(), state=None, facets=None):
         state = state or {}
-        requirements = [r for r in plan.requirements if r.kind not in ("unread", "negation", "relation")]
+        requirements = [r for r in plan.requirements if r.kind not in ("unread", "negation", "relation", "complaint")]
         notices = list(notices) or (["Smyšlená testovací data, nikoli nabídka obchodu."]
                                     if self.index.dataset == knowledge.SYNTHETIC else [])
         return {"schema_version": SCHEMA, "dataset": self.index.dataset, "status": status,

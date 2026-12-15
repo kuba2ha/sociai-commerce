@@ -180,7 +180,7 @@ def check_product(product, r):
             return UNKNOWN, None
         return _verdict(riders >= value), "riders_max"
     if kind == "anti_fog":
-        # Only a Pinlock in the box stops fogging; readiness means buying it separately.
+        # Verified only when the catalogue says a Pinlock is in the box; readiness means it is sold separately.
         included = _fact(product, "pinlock_included")
         return (OK, "pinlock_included") if included is True else (UNKNOWN, None)
     if kind == "fitment":
