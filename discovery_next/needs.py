@@ -103,8 +103,9 @@ def repair(query, vocabulary, plan):
         if not word.isalpha() or len(word) < 5 or word in CONTEXT or word in words:
             continue
         radius = 2 if len(word) >= 8 else 1
+        # A repair never adds or removes a negation: "nekožené" must not become "kožené".
         near = sorted((discovery_spell.distance(word, c), c) for c in index.candidates(word, radius)
-                      if abs(len(c) - len(word)) <= radius)
+                      if abs(len(c) - len(word)) <= radius and discovery_spell.keeps_polarity(word, c, radius))
         near = [(distance, c) for distance, c in near if distance <= radius]
         # Two equally close words mean we do not know which was meant.
         if near and (len(near) == 1 or near[1][0] > near[0][0]):

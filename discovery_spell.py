@@ -23,6 +23,19 @@ def distance(a,b):
         prev2,prev=prev,curr
     return prev[-1]
 
+# Czech and Slovak negate adjectives with a "ne" prefix: "nekožené" is the opposite of "kožené".
+NEGATING_PREFIX='ne'
+
+def keeps_polarity(word,candidate,radius):
+    """A repair may never add or remove a negation (0.6.6 stabilization).
+
+    "nekozene" is not "kozene", "promokave" is not "nepromokave", and "nkozene" is as close
+    to "nekozene" as to "kozene": its polarity is unknown, so it is not repaired at all."""
+    if word.startswith(NEGATING_PREFIX)!=candidate.startswith(NEGATING_PREFIX):return False
+    if candidate.startswith(NEGATING_PREFIX):
+        return distance(word,candidate[len(NEGATING_PREFIX):])>radius
+    return distance(word,NEGATING_PREFIX+candidate)>radius
+
 @lru_cache(maxsize=16)
 def vocabulary(names,brands):
     exact_brands={w for b in brands for w in re.findall(r'[a-z]+',b) if len(w)>=3}
@@ -37,19 +50,19 @@ def corrected_word(word,words,brands):
     if any(w.startswith(word) for w in words):return word
     # Three-letter typos only recover a unique known brand; avoid arbitrary short-word guesses.
     if len(word)==3:
-        near=[b for b in brands if distance(word,b)==1]
+        near=[b for b in brands if distance(word,b)==1 and keeps_polarity(word,b,1)]
         return near[0] if len(near)==1 else word
     radius=2 if len(word)>=7 else 1
     matches=[]
     for candidate in words:
         if abs(len(candidate)-len(word))>radius:continue
         d=distance(word,candidate)
-        if d<=radius:matches.append((d,0 if candidate in TERMS or candidate in brands else 1,candidate))
+        if d<=radius and keeps_polarity(word,candidate,radius):matches.append((d,0 if candidate in TERMS or candidate in brands else 1,candidate))
     if not matches:
         # A misspelled incomplete brand, e.g. scrop -> Scorpion. Only one
         # matching brand, and only a single edit to its leading characters.
         if len(word)>=4:
-            near=[b for b in brands if any(distance(word,b[:n])==1 for n in (len(word)-1,len(word),len(word)+1) if 3<=n<=len(b))]
+            near=[b for b in brands if keeps_polarity(word,b,1) and any(distance(word,b[:n])==1 for n in (len(word)-1,len(word),len(word)+1) if 3<=n<=len(b))]
             if len(near)==1:return near[0]
         return word
     matches.sort()

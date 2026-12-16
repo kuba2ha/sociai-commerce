@@ -41,6 +41,9 @@ SLOVAK = {
     "dobry": "dobry", "som": "jsem", "mam": "mam", "mate": "mate", "korun": "korun",
     # 0.6.2: connective, "during the ride" and the dative of rain.
     "alebo": "nebo", "pocas": "behem", "jazdy": "jizdy", "dazdu": "desti", "sa": "se",
+    # 0.6.6: Slovak "koža" (leather): "bez kože", "z kože", "s kožou". "koza" and "kozi" stay
+    # unread: in Czech they are a goat and "kozí" (goatskin) names no material on its own.
+    "koze": "kuze", "kozu": "kuzi", "kozou": "kuzi",
 }
 NUMBERS = {"jeden": 1, "jedna": 1, "jednoho": 1, "dva": 2, "dve": 2, "dvou": 2, "dvema": 2, "dvoch": 2,
            "dvoma": 2, "tri": 3, "trech": 3, "tremi": 3, "troch": 3, "troma": 3, "ctyri": 4, "ctyr": 4,
@@ -55,9 +58,15 @@ def number(word):
     return int(word) if word.isdigit() else NUMBERS.get(word)
 
 
+# "nekožené", "nekoženkové", "netextilní": a material adjective negated by its "ne" prefix,
+# read as "ne kožené" so the negation reaches the material and is never lost (0.6.6).
+NEGATED_MATERIAL = re.compile(r"\bne(?=(?:kozen|textiln)[a-z]*\b)")
+
+
 def normalize(text):
     """Slovak words to Czech ones and "dvou tisíc" to "2 tisíc"; word positions may shift."""
     text = re.sub(r"[a-z]+", lambda m: SLOVAK.get(m[0], m[0]), text)
+    text = NEGATED_MATERIAL.sub("ne ", text)
     return THOUSANDS.sub(lambda m: f"{NUMBERS[m[1]]} {m[2]}", text)
 
 

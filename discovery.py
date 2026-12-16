@@ -188,7 +188,7 @@ def contextual_name_score(row,words,brands,known_words):
         if used_fuzzy or not w.isalpha() or w in discovery_spell.PROTECTED or w in known_words:return None
         # A three-letter residual is only trustworthy with an exact code anchor.
         if len(w)<(3 if exact_code else 4):return None
-        ds=[discovery_spell.distance(w,t) for t in alpha if abs(len(w)-len(t))<=2]
+        ds=[discovery_spell.distance(w,t) for t in alpha if abs(len(w)-len(t))<=2 and discovery_spell.keeps_polarity(w,t,2)]
         if not ds or min(ds)>2:return None
         edits=min(ds);used_fuzzy=True;points+=5-edits
     return points if used_fuzzy else None

@@ -7,6 +7,21 @@ Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od v
 Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
 Větev 0.6.3: `dev/discovery-next-0.6.3` (checkpoint commitnut a pushnut ke kontrole CTO, nemergnuto; výkon 70k na síti zbývá změřit); `research/REPORT_0.6.3.md`. Větev 0.6.2 je commitnutá (`81deb89`) a pushnutá, draft PR #10, nemergnuto. Výchozí cesta zůstává **jen pravidla**.
 
+## 0.6.6 – volitelný cloudový výklad záměru (experiment, ve výchozím stavu VYPNUTO)
+
+Není propojen se serverem, widgetem ani variantami A/B. Ven smí jen pevné syntetické věty ze sad 0.6.6; limit USD 1.50 / 200 volání
+v účetní knize mimo Git (`data\discovery-next\ai066\`). Podrobnosti a výsledky: `research/REPORT_0.6.6.md`.
+Stabilizace (2026-12-16): oprava překlepů nikdy nepřidá ani neodebere zápor „ne-“, „nekožené“ (CZ/SK) = bez kůže,
+protichůdné podmínky vedou na otázku, konverzační paměť drží pohlaví, rozpočet, velikost a výluky (§10 reportu).
+
+```powershell
+python -m discovery_next.eval_066 hash
+python -m discovery_next.eval_066 run --split test --ai replay --failures   # zdarma, z uložených odpovědí
+python -m discovery_next.eval_066 ledger
+# placeně jen s výslovným souhlasem:
+$env:SOCIAI_AI_EXPERIMENT = "1"; python -m discovery_next.eval_066 run --split smoke --ai cloud --cloud-ok
+```
+
 ## Spuštění 0.6.5 – dvě varianty vzhledu k výběru (Windows PowerShell)
 
 Jen smyšlená data, jen 127.0.0.1, učení a sběr událostí vypnuté. Stejné API `/next/v1/search` a stejná data pro obě varianty.

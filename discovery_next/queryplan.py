@@ -541,6 +541,11 @@ def parse(query, vocabulary=Vocabulary()):
         else:
             add("negation" if word in UNRESOLVED_NEGATION else "unread", word, word)
 
+    # "kožené nebo nekožené": the same value asked for and excluded. Neither reading may win.
+    wanted_values = {(r.kind, v) for r in requirements if not r.negated
+                     for v in (r.value if isinstance(r.value, tuple) else (r.value,))}
+    for kind in dict.fromkeys(r.kind for r in requirements if r.negated and (r.kind, r.value) in wanted_values):
+        add("negation", f"rozpor {kind}", f"rozpor {kind}")
     if intent_category and not categories and not excluded:
         categories.append(intent_category)
     return QueryPlan(query=query.strip(), categories=tuple(dict.fromkeys(categories)), text=read,
