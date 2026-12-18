@@ -2,10 +2,17 @@
 
 Samostatný balíček `discovery_next/`. Stávající aplikace, API a náhled se nemění.
 Základ je jen standardní knihovna Pythonu 3.12. Volitelná laboratoř používá lokální Ollama
-(BGE-M3) a lokální Typesense; žádný cloud ani placená služba.
+(BGE-M3) a lokální Typesense; výchozí režim je lokální. Samostatný experiment 0.6.6 s placeným GPT je vypnutý a omezený na syntetické testovací věty.
 Zadání: `research/IMPLEMENTATION_0.5.1.md` až `0.5.4.md`, zadání 0.6.0 od vlastníka, `research/IMPLEMENTATION_0.6.1.md` a `0.6.2.md`.
 Technické reporty pro CTO: `research/REPORT_0.6.2.md` (relevance a vektory), `research/REPORT_0.6.1.md` (výkon), `research/REPORT_0.6.0.md`; architektura: `research/ARCHITECTURE_0.6.0.md`.
 Větev 0.6.3: `dev/discovery-next-0.6.3` (checkpoint commitnut a pushnut ke kontrole CTO, nemergnuto; výkon 70k na síti zbývá změřit); `research/REPORT_0.6.3.md`. Větev 0.6.2 je commitnutá (`81deb89`) a pushnutá, draft PR #10, nemergnuto. Výchozí cesta zůstává **jen pravidla**.
+
+## 0.6.7 – plánovací checkpoint a konkurenční benchmark (2026-12-18)
+Aktuální vývojová větev `dev/discovery-next-0.6.7` vychází z `e2ddb40` (0.6.6, CI 676/676 Windows i Ubuntu).
+Načten původní report 27 veřejných záznamů Yasanu: [mapa zdrojů a požadavků](research/YASAN_BENCHMARK_2026-12-14.md),
+aktualizovaná [roadmapa](ROADMAP.md) a [zadání 0.6.7](research/IMPLEMENTATION_0.6.7.md).
+Zatím pouze dokumentace, runtime zůstává stejný. Nejprve offline opravit potvrzení bez typu výrobku, připravit novou zmrazenou konverzační sadu;
+placený běh vyžaduje samostatný souhlas. GPT ani učení neaktivovat, původní A/B zachovat. Výběr designu vlastníkem otevřený.
 
 ## 0.6.6 – volitelný cloudový výklad záměru (experiment, ve výchozím stavu VYPNUTO)
 
