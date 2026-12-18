@@ -1,6 +1,6 @@
 # SOCIAI Commerce roadmap
 
-Updated 2026-12-16. Current development line: Discovery Next 0.6.6 on dev/discovery-next-0.6.6 (committed and pushed for CTO review, not merged; bounded cloud AI intent experiment, AI off by default; conversation safety gate not yet independently passed); 0.6.5 (two design alternatives A/B await the owner's choice); 0.6.4 on dev/discovery-next-0.6.4 (checkpoint committed and pushed for CTO review, not merged; design rejected twice by the owner); 0.6.3 on dev/discovery-next-0.6.3 (checkpoint committed and pushed for CTO review, not merged; AC-powered 70k benchmark still open); 0.6.2 on dev/discovery-next-0.6.2 (committed 81deb89, pushed, draft PR #10, not merged); 0.6.1 on dev/discovery-next-0.6.1 (pushed, not merged); legacy preview 0.4.9 compositional needs awaits browser retest; 0.2 browser acceptance and 0.3 production-scale validation remain open. Preview features do not imply completed milestones.
+Updated 2026-12-18. Current development line: Discovery Next 0.6.7 on dev/discovery-next-0.6.7 (planning/handoff only, based on verified 0.6.6 e2ddb40; no new runtime implementation yet). 0.6.6 committed and pushed for CTO review, CI 676/676 on Windows and Ubuntu, AI off by default, fresh conversation safety gate pending. 0.6.5 committed 44c5344, draft PR #13, owner A/B choice pending. Previous milestone gates and historical reports remain open where noted; no merge or deployment.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
